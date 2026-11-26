@@ -9,6 +9,9 @@ import { EventEmitter } from "events";
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 export const moment = require("moment");
 
+// ── Platform (tests flip these) ───────────────────────────────────────────
+export const Platform = { isMacOS: false, isWin: false };
+
 // ── TFile ─────────────────────────────────────────────────────────────────
 export class TFile {
     path: string;
@@ -88,6 +91,7 @@ export class App {
         create: jest.fn(),
         createFolder: jest.fn().mockResolvedValue(undefined),
         read: jest.fn().mockResolvedValue(""),
+        getName: jest.fn(() => "My Vault"),
         on: jest.fn((name: string, cb: (...args: unknown[]) => void) => ({ name, cb })),
     };
 }

@@ -29,6 +29,7 @@ __export(main_exports, {
   FloatingNoteSettingTab: () => FloatingNoteSettingTab,
   TemplatePickerModal: () => TemplatePickerModal,
   default: () => FloatingNotePlugin,
+  menuLink: () => menuLink,
   renderTemplate: () => renderTemplate,
   templateId: () => templateId,
   templateLabel: () => templateLabel
@@ -67,6 +68,13 @@ function cleanFolder(path) {
   const normalized = (0, import_obsidian.normalizePath)(trimmed);
   return normalized === "/" ? "" : normalized;
 }
+function menuLink(vault, key) {
+  const base = `obsidian://floating-quick-note?vault=${encodeURIComponent(vault)}`;
+  if (key === "today")
+    return `${base}&today`;
+  const template = key.startsWith("file:") ? key.slice("file:".length) : key;
+  return `${base}&template=${encodeURIComponent(template)}`;
+}
 function shortHash(text) {
   let hash = 5381;
   for (const ch of text)
@@ -98,6 +106,7 @@ var FloatingNotePlugin = class extends import_obsidian.Plugin {
     this.menuItems = [...DEFAULT_MENU_ITEMS];
     /** Folder-template command ids currently registered → the template path and command name. */
     this.templateCommands = /* @__PURE__ */ new Map();
+    this.appMenuErrorLogged = false;
   }
   async onload() {
     await this.loadSettings();
@@ -180,6 +189,69 @@ var FloatingNotePlugin = class extends import_obsidian.Plugin {
         }
       });
     }
+    this.applyAppMenu();
+  }
+  /** Electron's app + Menu through remote, or null when Obsidian doesn't expose them. */
+  getRemote() {
+    const candidates = [
+      () => {
+        var _a;
+        return (_a = runtimeRequire == null ? void 0 : runtimeRequire("electron")) == null ? void 0 : _a.remote;
+      },
+      () => runtimeRequire == null ? void 0 : runtimeRequire("@electron/remote")
+    ];
+    for (const load of candidates) {
+      try {
+        const mod = load();
+        if ((mod == null ? void 0 : mod.app) && mod.Menu)
+          return mod;
+      } catch (e) {
+      }
+    }
+    return null;
+  }
+  /** Put the switched-on entries in the macOS Dock menu or the Windows taskbar menu. */
+  applyAppMenu() {
+    this.setAppMenu(this.listMenuEntries().filter((entry) => entry.enabled));
+  }
+  clearAppMenu() {
+    this.setAppMenu([]);
+  }
+  setAppMenu(entries) {
+    if (!import_obsidian.Platform.isMacOS && !import_obsidian.Platform.isWin)
+      return;
+    try {
+      const remote = this.getRemote();
+      if (!remote)
+        throw new Error("Electron remote is not available.");
+      if (import_obsidian.Platform.isMacOS) {
+        if (!remote.app.dock)
+          throw new Error("app.dock is not available.");
+        remote.app.dock.setMenu(remote.Menu.buildFromTemplate(
+          entries.map((entry) => ({ label: entry.label, click: () => entry.open() }))
+        ));
+      } else {
+        if (!remote.app.setUserTasks)
+          throw new Error("app.setUserTasks is not available.");
+        const vault = this.app.vault.getName();
+        remote.app.setUserTasks(entries.map((entry) => ({
+          program: process.execPath,
+          arguments: menuLink(vault, entry.key),
+          title: entry.label,
+          description: entry.label,
+          iconPath: process.execPath,
+          iconIndex: 0
+        })));
+      }
+    } catch (err) {
+      if (!this.appMenuErrorLogged) {
+        this.appMenuErrorLogged = true;
+        console.error("FloatingNote: could not update the Dock/taskbar menu", err);
+      }
+    }
+  }
+  onunload() {
+    this.clearAppMenu();
   }
   /** Handle obsidian://floating-quick-note links. `vault` is used by Obsidian itself for routing. */
   handleLink(params) {

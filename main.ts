@@ -5,6 +5,7 @@ import {
   moment,
   normalizePath,
   Notice,
+  Platform,
   Plugin,
   PluginSettingTab,
   Setting,
@@ -44,8 +45,25 @@ interface ElectronRemoteModule {
   };
 }
 
+/** The slice of Electron's main-process API used for the app-icon menu. */
+interface UserTask {
+  program: string;
+  arguments: string;
+  title: string;
+  description: string;
+  iconPath: string;
+  iconIndex: number;
+}
+interface RemoteAppMenuApi {
+  app: {
+    dock?: { setMenu(menu: unknown): void };
+    setUserTasks?(tasks: UserTask[]): boolean;
+  };
+  Menu: { buildFromTemplate(template: Array<{ label: string; click: () => void }>): unknown };
+}
+
 type ElectronModuleWithRemote = {
-  remote?: ElectronRemoteModule;
+  remote?: ElectronRemoteModule & Partial<RemoteAppMenuApi>;
 };
 
 interface ElectronRemoteImport {
@@ -124,6 +142,14 @@ function cleanFolder(path: string): string {
   if (!trimmed) return "";
   const normalized = normalizePath(trimmed);
   return normalized === "/" ? "" : normalized;
+}
+
+/** The link an app-icon menu entry opens (used for Windows taskbar tasks). */
+export function menuLink(vault: string, key: string): string {
+  const base = `obsidian://floating-quick-note?vault=${encodeURIComponent(vault)}`;
+  if (key === "today") return `${base}&today`;
+  const template = key.startsWith("file:") ? key.slice("file:".length) : key;
+  return `${base}&template=${encodeURIComponent(template)}`;
 }
 
 /** Short, stable base-36 hash, used to tell apart templates whose names slug the same. */
@@ -255,6 +281,69 @@ export default class FloatingNotePlugin extends Plugin {
         },
       });
     }
+    this.applyAppMenu();
+  }
+
+  private appMenuErrorLogged = false;
+
+  /** Electron's app + Menu through remote, or null when Obsidian doesn't expose them. */
+  private getRemote(): RemoteAppMenuApi | null {
+    const candidates: Array<() => unknown> = [
+      () => (runtimeRequire?.("electron") as ElectronModuleWithRemote | undefined)?.remote,
+      () => runtimeRequire?.("@electron/remote"),
+    ];
+    for (const load of candidates) {
+      try {
+        const mod = load() as Partial<RemoteAppMenuApi> | undefined;
+        if (mod?.app && mod.Menu) return mod as RemoteAppMenuApi;
+      } catch {
+        // Try the next way of reaching Electron.
+      }
+    }
+    return null;
+  }
+
+  /** Put the switched-on entries in the macOS Dock menu or the Windows taskbar menu. */
+  applyAppMenu() {
+    this.setAppMenu(this.listMenuEntries().filter(entry => entry.enabled));
+  }
+
+  private clearAppMenu() {
+    this.setAppMenu([]);
+  }
+
+  private setAppMenu(entries: MenuEntry[]) {
+    if (!Platform.isMacOS && !Platform.isWin) return;
+    try {
+      const remote = this.getRemote();
+      if (!remote) throw new Error("Electron remote is not available.");
+      if (Platform.isMacOS) {
+        if (!remote.app.dock) throw new Error("app.dock is not available.");
+        remote.app.dock.setMenu(remote.Menu.buildFromTemplate(
+          entries.map(entry => ({ label: entry.label, click: () => entry.open() }))
+        ));
+      } else {
+        if (!remote.app.setUserTasks) throw new Error("app.setUserTasks is not available.");
+        const vault = this.app.vault.getName();
+        remote.app.setUserTasks(entries.map(entry => ({
+          program: process.execPath,
+          arguments: menuLink(vault, entry.key),
+          title: entry.label,
+          description: entry.label,
+          iconPath: process.execPath,
+          iconIndex: 0,
+        })));
+      }
+    } catch (err) {
+      if (!this.appMenuErrorLogged) {
+        this.appMenuErrorLogged = true;
+        console.error("FloatingNote: could not update the Dock/taskbar menu", err);
+      }
+    }
+  }
+
+  onunload() {
+    this.clearAppMenu();
   }
 
   /** Handle obsidian://floating-quick-note links. `vault` is used by Obsidian itself for routing. */

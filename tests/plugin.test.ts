@@ -5,13 +5,13 @@
  * run in plain Node without any browser or Obsidian runtime.
  */
 
-import { App, FuzzySuggestModal, Notice, TFile, TFolder } from "obsidian";
+import { App, FuzzySuggestModal, Notice, Platform, TFile, TFolder } from "obsidian";
 import { remote, mockWin } from "../__mocks__/electron";
 import { BrowserWindow as remoteBrowserWindow, mockRemoteWin } from "../__mocks__/electronRemote";
 
 // We import the plugin class *after* jest module mocks are in place.
 // ts-jest will pick up jest.config.js moduleNameMapper automatically.
-import FloatingNotePlugin, { FloatingNoteSettingTab, renderTemplate, templateId, templateLabel, BLANK_TEMPLATE, DEFAULT_TEMPLATE, TemplatePickerModal, type TemplateChoice } from "../main.ts";
+import FloatingNotePlugin, { FloatingNoteSettingTab, renderTemplate, templateId, templateLabel, BLANK_TEMPLATE, DEFAULT_TEMPLATE, TemplatePickerModal, type TemplateChoice, menuLink } from "../main.ts";
 import { moment } from "obsidian";
 
 // ── Helpers ────────────────────────────────────────────────────────────────
@@ -1129,5 +1129,107 @@ describe("floating-quick-note link", () => {
         const { plugin, start } = await setup([]);
         plugin.handleLink(link({ vault: "My Vault" }));
         expect(start).toHaveBeenCalled();
+    });
+});
+
+// ── App-icon menu (Dock / taskbar) ────────────────────────────────────────
+
+describe("app-icon menu", () => {
+    const platform = Platform as { isMacOS: boolean; isWin: boolean };
+    const app = remote.app as { dock: { setMenu: jest.Mock }; setUserTasks: jest.Mock };
+    const buildFromTemplate = remote.Menu.buildFromTemplate;
+    beforeEach(() => {
+        jest.clearAllMocks();
+        platform.isMacOS = false;
+        platform.isWin = false;
+    });
+    afterEach(() => {
+        platform.isMacOS = false;
+        platform.isWin = false;
+    });
+
+    async function setup(files: string[], menuItems: string[]) {
+        const plugin = makePlugin();
+        await plugin.loadSettings();
+        plugin.settings.templatesFolder = "Templates";
+        seedFolder(plugin, "Templates", files);
+        plugin.menuItems = menuItems;
+        return plugin;
+    }
+    const lastTemplate = () => buildFromTemplate.mock.calls.at(-1)?.[0] as Array<{ label: string; click: () => void }>;
+
+    it("encodes vault and template names in task links", () => {
+        expect(menuLink("My Vault", "file:Q&A #1")).toBe("obsidian://floating-quick-note?vault=My%20Vault&template=Q%26A%20%231");
+        expect(menuLink("My Vault", "default")).toBe("obsidian://floating-quick-note?vault=My%20Vault&template=default");
+        expect(menuLink("My Vault", "today")).toBe("obsidian://floating-quick-note?vault=My%20Vault&today");
+    });
+
+    it("sets the Dock menu on macOS with enabled entries", async () => {
+        platform.isMacOS = true;
+        const plugin = await setup(["Templates/Meeting.md"], ["blank", "file:Meeting"]);
+        const open = jest.spyOn(plugin, "openNoteFromTemplate").mockResolvedValue(undefined);
+        plugin.applyAppMenu();
+        const template = lastTemplate();
+        expect(template.map(i => i.label)).toEqual(["New Blank note", "New Meeting note"]);
+        expect(app.dock.setMenu).toHaveBeenCalledWith({ items: template });
+        template[1].click();
+        expect(open).toHaveBeenCalledWith({ kind: "file", path: "Templates/Meeting.md", name: "Meeting" });
+        expect(app.setUserTasks).not.toHaveBeenCalled();
+    });
+
+    it("sets taskbar tasks on Windows", async () => {
+        platform.isWin = true;
+        const plugin = await setup(["Templates/Meeting.md"], ["file:Meeting", "today"]);
+        plugin.applyAppMenu();
+        expect(app.setUserTasks).toHaveBeenCalledWith([
+            { program: process.execPath, arguments: menuLink("My Vault", "file:Meeting"), title: "New Meeting note",
+              description: "New Meeting note", iconPath: process.execPath, iconIndex: 0 },
+            { program: process.execPath, arguments: menuLink("My Vault", "today"), title: "Today's quick note",
+              description: "Today's quick note", iconPath: process.execPath, iconIndex: 0 },
+        ]);
+        expect(app.dock.setMenu).not.toHaveBeenCalled();
+    });
+
+    it("does nothing on Linux", async () => {
+        const plugin = await setup([], ["default"]);
+        plugin.applyAppMenu();
+        expect(app.dock.setMenu).not.toHaveBeenCalled();
+        expect(app.setUserTasks).not.toHaveBeenCalled();
+    });
+
+    it.each([["macOS", "isMacOS"], ["Windows", "isWin"]] as const)("clears the menu on unload (%s)", async (_name, flag) => {
+        platform[flag] = true;
+        const plugin = await setup([], ["default"]);
+        plugin.onunload();
+        if (flag === "isMacOS") {
+            expect(buildFromTemplate).toHaveBeenLastCalledWith([]);
+            expect(app.dock.setMenu).toHaveBeenCalledWith({ items: [] });
+        } else {
+            expect(app.setUserTasks).toHaveBeenCalledWith([]);
+        }
+    });
+
+    it("rebuilds when templates or choices change", async () => {
+        platform.isMacOS = true;
+        const plugin = await setup(["Templates/Meeting.md"], ["default"]);
+        plugin.refreshTemplateCommands();
+        await plugin.setMenuEntryEnabled("file:Meeting", true);
+        expect(app.dock.setMenu).toHaveBeenCalledTimes(2);
+        expect(lastTemplate().map(i => i.label)).toEqual(["New Default note", "New Meeting note"]);
+    });
+
+    it("does nothing and logs once when remote is unavailable", async () => {
+        platform.isMacOS = true;
+        const saved = remote.app;
+        remote.app = undefined;
+        const logged = jest.spyOn(console, "error").mockImplementation(() => undefined);
+        try {
+            const plugin = await setup([], ["default"]);
+            expect(() => { plugin.applyAppMenu(); plugin.applyAppMenu(); }).not.toThrow();
+            expect(logged).toHaveBeenCalledTimes(1);
+        } finally {
+            remote.app = saved;
+            logged.mockRestore();
+        }
     });
 });
