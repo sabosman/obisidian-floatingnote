@@ -156,6 +156,26 @@ export default class FloatingNotePlugin extends Plugin {
       callback: () => this.openFloatingNote(false),
     });
 
+    // Commands that skip the list: Default, Blank, and one per folder template
+    this.addCommand({
+      id: "new-default-note",
+      name: "New Default note",
+      callback: () => void this.openNoteFromTemplate(DEFAULT_TEMPLATE),
+    });
+    this.addCommand({
+      id: "new-blank-note",
+      name: "New Blank note",
+      callback: () => void this.openNoteFromTemplate(BLANK_TEMPLATE),
+    });
+    // The vault index is only complete once the layout is ready.
+    this.app.workspace.onLayoutReady(() => this.refreshTemplateCommands());
+    const refreshIfTemplate = (...paths: string[]) => {
+      if (paths.some(path => this.isInTemplatesFolder(path))) this.refreshTemplateCommands();
+    };
+    this.registerEvent(this.app.vault.on("create", file => refreshIfTemplate(file.path)));
+    this.registerEvent(this.app.vault.on("delete", file => refreshIfTemplate(file.path)));
+    this.registerEvent(this.app.vault.on("rename", (file, oldPath) => refreshIfTemplate(file.path, oldPath)));
+
     // Ribbon icon for quick access
     this.addRibbonIcon("pin", "Open new floating quick note", () => {
       this.startNewNote();
@@ -163,6 +183,50 @@ export default class FloatingNotePlugin extends Plugin {
 
     // Settings tab
     this.addSettingTab(new FloatingNoteSettingTab(this.app, this));
+  }
+
+  /** Folder-template command ids currently registered → template path. */
+  private templateCommands = new Map<string, string>();
+
+  private isInTemplatesFolder(path: string): boolean {
+    const folder = this.getActiveTemplatesFolder();
+    return folder !== null && path.toLowerCase().startsWith(`${folder.toLowerCase()}/`);
+  }
+
+  /** Register a command per folder template and drop ones whose template is gone. Idempotent. */
+  refreshTemplateCommands() {
+    const current = new Map<string, TemplateChoice & { kind: "file" }>();
+    for (const choice of this.listTemplates()) {
+      if (choice.kind === "file") {
+        current.set(`new-template-${choice.path.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`, choice);
+      }
+    }
+    // removeCommand exists from Obsidian 1.7.2; on older versions stale commands stay until restart.
+    if (typeof this.removeCommand === "function") {
+      for (const id of this.templateCommands.keys()) {
+        if (!current.has(id)) {
+          this.removeCommand(id);
+          this.templateCommands.delete(id);
+        }
+      }
+    }
+    for (const [id, choice] of current) {
+      if (this.templateCommands.get(id) === choice.path) continue;
+      this.templateCommands.set(id, choice.path);
+      const { path, name } = choice;
+      this.addCommand({
+        id,
+        name: `New ${name} note`,
+        callback: () => {
+          if (this.app.vault.getAbstractFileByPath(path) instanceof TFile) {
+            void this.openNoteFromTemplate({ kind: "file", path, name });
+          } else {
+            new Notice(`Template "${name}" no longer exists.`);
+            this.startNewNote();
+          }
+        },
+      });
+    }
   }
 
   /** Ribbon / "Open new note": a Default note straight away, or the template list once a folder is set. */
@@ -465,6 +529,8 @@ export default class FloatingNotePlugin extends Plugin {
 
   async saveSettings() {
     await this.saveData({ ...this.settings, lastTemplate: this.lastTemplate });
+    // Folder settings may have changed; keep per-template commands in step.
+    this.refreshTemplateCommands();
   }
 }
 

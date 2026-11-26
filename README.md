@@ -6,6 +6,7 @@ Floating Quick Note is an Obsidian plugin that lets you open a small, detached n
 
 - Opens a floating window that stays visible even when you use other apps like Meet, Zoom or Teams.
 - Comes with a button in the sidebar for quick access.
+- Start each note from the right template: meeting notes, a quick to-do, an empty page for ideas, or anything you keep in your templates folder.
 - You can customize the window size, transparency, and where your notes are saved.
 
 ## How to use it
@@ -14,11 +15,36 @@ Floating Quick Note is an Obsidian plugin that lets you open a small, detached n
 2. Use the command palette (Cmd/Ctrl + P) and search for "Floating Quick Note" to open a new one.
 3. You can also set up a keyboard shortcut in the Obsidian settings if you use it often.
 
+## Templates
+
+1. Create a folder for your templates, for example `Templates/Floating`, and add a note for each kind of floating note you use (say `Meeting` and `Quick to-do`).
+2. Set **Templates folder** in the plugin settings to that folder.
+3. Click the sidebar button or run "Open new note": a list appears with your templates plus two built-ins:
+   - **Default**: the "Default note content" from settings.
+   - **Blank**: an empty note, for when you just want to start typing.
+
+   The template you used last is at the top, so pressing Enter repeats it.
+4. Each template also gets its own command, such as "New Meeting note", so you can give your favourite one a hotkey and skip the list. "New Default note" and "New Blank note" are always available, even without a templates folder.
+
+Notes made from a template are saved in your notes folder and named after the template, for example `Meeting - 2026-11-26 14h30`.
+
+Templates can use these placeholders:
+
+| Placeholder | Becomes |
+|---|---|
+| `{{date}}` | Today's date, e.g. `2026-11-26` (the Default template shows date and time) |
+| `{{time}}` | The current time, e.g. `14:30` |
+| `{{title}}` | The new note's name |
+| `{{date:dddd D MMMM}}`, `{{time:HH[h]mm}}` | Date or time in your own [Moment.js format](https://momentjs.com/docs/#/displaying/format/) |
+
+Without a templates folder, the plugin works exactly as before: the sidebar button opens a Default note straight away.
+
 ## Settings
 
 You can find the settings for this plugin under **Settings -> Floating Quick Note**. Here you can change:
 
 - **Notes folder**: Where your quick notes are stored.
+- **Templates folder**: The folder with your templates (see above). It must be different from the notes folder.
 - **Title format**: How the notes are named.
 - **Default content**: What text should be in a new note by default.
 - **Always on top**: Whether the window should stay above other apps.

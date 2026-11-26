@@ -87,6 +87,8 @@ var FloatingNotePlugin = class extends import_obsidian.Plugin {
     super(...arguments);
     /** templateId of the template used most recently; persisted next to the settings. */
     this.lastTemplate = null;
+    /** Folder-template command ids currently registered → template path. */
+    this.templateCommands = /* @__PURE__ */ new Map();
   }
   async onload() {
     await this.loadSettings();
@@ -100,10 +102,67 @@ var FloatingNotePlugin = class extends import_obsidian.Plugin {
       name: "Open today's quick note (floating)",
       callback: () => this.openFloatingNote(false)
     });
+    this.addCommand({
+      id: "new-default-note",
+      name: "New Default note",
+      callback: () => void this.openNoteFromTemplate(DEFAULT_TEMPLATE)
+    });
+    this.addCommand({
+      id: "new-blank-note",
+      name: "New Blank note",
+      callback: () => void this.openNoteFromTemplate(BLANK_TEMPLATE)
+    });
+    this.app.workspace.onLayoutReady(() => this.refreshTemplateCommands());
+    const refreshIfTemplate = (...paths) => {
+      if (paths.some((path) => this.isInTemplatesFolder(path)))
+        this.refreshTemplateCommands();
+    };
+    this.registerEvent(this.app.vault.on("create", (file) => refreshIfTemplate(file.path)));
+    this.registerEvent(this.app.vault.on("delete", (file) => refreshIfTemplate(file.path)));
+    this.registerEvent(this.app.vault.on("rename", (file, oldPath) => refreshIfTemplate(file.path, oldPath)));
     this.addRibbonIcon("pin", "Open new floating quick note", () => {
       this.startNewNote();
     });
     this.addSettingTab(new FloatingNoteSettingTab(this.app, this));
+  }
+  isInTemplatesFolder(path) {
+    const folder = this.getActiveTemplatesFolder();
+    return folder !== null && path.toLowerCase().startsWith(`${folder.toLowerCase()}/`);
+  }
+  /** Register a command per folder template and drop ones whose template is gone. Idempotent. */
+  refreshTemplateCommands() {
+    const current = /* @__PURE__ */ new Map();
+    for (const choice of this.listTemplates()) {
+      if (choice.kind === "file") {
+        current.set(`new-template-${choice.path.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`, choice);
+      }
+    }
+    if (typeof this.removeCommand === "function") {
+      for (const id of this.templateCommands.keys()) {
+        if (!current.has(id)) {
+          this.removeCommand(id);
+          this.templateCommands.delete(id);
+        }
+      }
+    }
+    for (const [id, choice] of current) {
+      if (this.templateCommands.get(id) === choice.path)
+        continue;
+      this.templateCommands.set(id, choice.path);
+      const { path, name } = choice;
+      this.addCommand({
+        id,
+        name: `New ${name} note`,
+        callback: () => {
+          if (this.app.vault.getAbstractFileByPath(path) instanceof import_obsidian.TFile) {
+            void this.openNoteFromTemplate({ kind: "file", path, name });
+          } else {
+            new import_obsidian.Notice(`Template "${name}" no longer exists.`);
+            this.startNewNote();
+          }
+        }
+      });
+    }
   }
   /** Ribbon / "Open new note": a Default note straight away, or the template list once a folder is set. */
   startNewNote() {
@@ -373,6 +432,7 @@ var FloatingNotePlugin = class extends import_obsidian.Plugin {
   }
   async saveSettings() {
     await this.saveData({ ...this.settings, lastTemplate: this.lastTemplate });
+    this.refreshTemplateCommands();
   }
 };
 var TemplatePickerModal = class extends import_obsidian.FuzzySuggestModal {

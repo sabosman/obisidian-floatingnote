@@ -80,6 +80,7 @@ export class WorkspaceLeaf {
 export class App {
     workspace = {
         setActiveLeaf: jest.fn(),
+        onLayoutReady: jest.fn((cb: () => void) => cb()),
         openPopoutLeaf: jest.fn().mockReturnValue(new WorkspaceLeaf()),
     };
     vault = {
@@ -87,6 +88,7 @@ export class App {
         create: jest.fn(),
         createFolder: jest.fn().mockResolvedValue(undefined),
         read: jest.fn().mockResolvedValue(""),
+        on: jest.fn((name: string, cb: (...args: unknown[]) => void) => ({ name, cb })),
     };
 }
 
@@ -118,6 +120,8 @@ export class Plugin extends EventEmitter {
     }
 
     addCommand = jest.fn();
+    removeCommand: jest.Mock | undefined = jest.fn();
+    registerEvent = jest.fn();
     addRibbonIcon = jest.fn();
     addSettingTab = jest.fn();
 }

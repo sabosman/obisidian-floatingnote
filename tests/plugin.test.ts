@@ -792,3 +792,94 @@ describe("startNewNote and the template picker", () => {
         expect(start).toHaveBeenCalledTimes(2);
     });
 });
+
+// ── Per-template commands ─────────────────────────────────────────────────
+
+describe("per-template commands", () => {
+    beforeEach(() => jest.clearAllMocks());
+
+    type Cmd = { id: string; name: string; callback: () => void };
+    const added = (plugin: FloatingNotePlugin): Cmd[] => (plugin.addCommand as jest.Mock).mock.calls.map(c => c[0]);
+    const removed = (plugin: FloatingNotePlugin) =>
+        ((plugin as unknown as { removeCommand: jest.Mock }).removeCommand).mock.calls.map(c => c[0]);
+    const vaultHandler = (plugin: FloatingNotePlugin, name: string) =>
+        (plugin.app.vault.on as jest.Mock).mock.calls.find(c => c[0] === name)[1];
+
+    async function loaded(files: string[]) {
+        const plugin = makePlugin();
+        (plugin as unknown as { _setSavedData: (d: object) => void })._setSavedData({ templatesFolder: "Templates" });
+        seedFolder(plugin, "Templates", files);
+        await plugin.onload();
+        return plugin;
+    }
+
+    it("registers Default and Blank commands on load", async () => {
+        const plugin = await loaded([]);
+        expect(added(plugin).map(c => [c.id, c.name])).toEqual(expect.arrayContaining([
+            ["new-default-note", "New Default note"],
+            ["new-blank-note", "New Blank note"],
+        ]));
+    });
+
+    it("registers one command per folder template", async () => {
+        const plugin = await loaded(["Templates/Meeting.md"]);
+        const cmd = added(plugin).find(c => c.id === "new-template-templates-meeting-md");
+        expect(cmd?.name).toBe("New Meeting note");
+    });
+
+    it("refresh adds new templates once and removes deleted ones", async () => {
+        const plugin = await loaded(["Templates/Meeting.md", "Templates/Todo.md"]);
+        plugin.refreshTemplateCommands();
+        plugin.refreshTemplateCommands();
+        expect(added(plugin).filter(c => c.id === "new-template-templates-todo-md")).toHaveLength(1);
+        seedFolder(plugin, "Templates", ["Templates/Meeting.md"]);
+        plugin.refreshTemplateCommands();
+        expect(removed(plugin)).toEqual(["new-template-templates-todo-md"]);
+    });
+
+    it("refresh works without removeCommand (Obsidian < 1.7.2)", async () => {
+        const plugin = await loaded(["Templates/Todo.md"]);
+        (plugin as unknown as { removeCommand: undefined }).removeCommand = undefined;
+        seedFolder(plugin, "Templates", []);
+        expect(() => plugin.refreshTemplateCommands()).not.toThrow();
+    });
+
+    it("stale command shows a notice and falls back", async () => {
+        const plugin = await loaded(["Templates/Meeting.md"]);
+        const cmd = added(plugin).find(c => c.id === "new-template-templates-meeting-md") as Cmd;
+        seedFolder(plugin, "Templates", []);
+        const notices = (Notice as unknown as { messages: string[] }).messages;
+        notices.length = 0;
+        const start = jest.spyOn(plugin, "startNewNote").mockImplementation(() => undefined);
+        cmd.callback();
+        expect(notices).toContain('Template "Meeting" no longer exists.');
+        expect(start).toHaveBeenCalled();
+    });
+
+    it("a template command opens that template", async () => {
+        const plugin = await loaded(["Templates/Meeting.md"]);
+        const open = jest.spyOn(plugin, "openNoteFromTemplate").mockResolvedValue(undefined);
+        added(plugin).find(c => c.id === "new-template-templates-meeting-md")?.callback();
+        expect(open).toHaveBeenCalledWith({ kind: "file", path: "Templates/Meeting.md", name: "Meeting" });
+    });
+
+    it("vault create/delete/rename inside the templates folder triggers a refresh; outside it doesn't", async () => {
+        const plugin = await loaded([]);
+        const refresh = jest.spyOn(plugin, "refreshTemplateCommands");
+        vaultHandler(plugin, "create")(mkTFile("Notes/x.md"));
+        expect(refresh).not.toHaveBeenCalled();
+        vaultHandler(plugin, "create")(mkTFile("Templates/New.md"));
+        vaultHandler(plugin, "delete")(mkTFile("Templates/New.md"));
+        vaultHandler(plugin, "rename")(mkTFile("Elsewhere/New.md"), "Templates/New.md");
+        expect(refresh).toHaveBeenCalledTimes(3);
+        expect(plugin.registerEvent).toHaveBeenCalledTimes(3);
+    });
+
+    it("saving settings (e.g. a new templates folder) triggers a refresh", async () => {
+        const plugin = await loaded([]);
+        const refresh = jest.spyOn(plugin, "refreshTemplateCommands");
+        plugin.settings.templatesFolder = "Other";
+        await plugin.saveSettings();
+        expect(refresh).toHaveBeenCalled();
+    });
+});
