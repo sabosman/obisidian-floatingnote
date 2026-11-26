@@ -46,6 +46,7 @@ function renderTemplate(content, ctx) {
     return ctx.format((custom == null ? void 0 : custom.trim()) || fallback);
   });
 }
+var DEFAULT_MENU_ITEMS = ["default", "blank"];
 var DEFAULT_TEMPLATE = { kind: "default" };
 var BLANK_TEMPLATE = { kind: "blank" };
 function templateId(choice) {
@@ -93,6 +94,8 @@ var FloatingNotePlugin = class extends import_obsidian.Plugin {
     super(...arguments);
     /** templateId of the template used most recently; persisted next to the settings. */
     this.lastTemplate = null;
+    /** Keys of the app-icon menu entries the user switched on; persisted next to the settings. */
+    this.menuItems = [...DEFAULT_MENU_ITEMS];
     /** Folder-template command ids currently registered → the template path and command name. */
     this.templateCommands = /* @__PURE__ */ new Map();
   }
@@ -218,7 +221,7 @@ var FloatingNotePlugin = class extends import_obsidian.Plugin {
     if (id !== this.lastTemplate) {
       this.lastTemplate = id;
       try {
-        await this.saveData({ ...this.settings, lastTemplate: id });
+        await this.persist();
       } catch (err) {
         console.error("FloatingNote: could not save last used template", err);
       }
@@ -411,6 +414,9 @@ var FloatingNotePlugin = class extends import_obsidian.Plugin {
       }
       if (typeof data.lastTemplate === "string")
         this.lastTemplate = data.lastTemplate;
+      if (Array.isArray(data.menuItems)) {
+        this.menuItems = data.menuItems.filter((item) => typeof item === "string");
+      }
       if (typeof data.alwaysOnTop === "boolean") {
         this.settings.alwaysOnTop = data.alwaysOnTop;
       }
@@ -450,8 +456,35 @@ var FloatingNotePlugin = class extends import_obsidian.Plugin {
       await this.saveSettings();
     }
   }
+  /** The single write path: settings plus the state kept next to them. */
+  async persist() {
+    await this.saveData({ ...this.settings, lastTemplate: this.lastTemplate, menuItems: this.menuItems });
+  }
+  /** Every possible app-icon menu entry, in fixed order: Default, Blank, templates A–Z, Today's. */
+  listMenuEntries() {
+    const all = this.listTemplates();
+    const chosen = new Set(this.menuItems.map((item) => item.toLowerCase()));
+    const files = all.filter((c) => c.kind === "file").sort((a, b) => a.name.localeCompare(b.name));
+    const entries = [
+      { key: "default", label: "New Default note", open: () => void this.openNoteFromTemplate(DEFAULT_TEMPLATE) },
+      { key: "blank", label: "New Blank note", open: () => void this.openNoteFromTemplate(BLANK_TEMPLATE) },
+      ...files.map((choice) => ({
+        key: `file:${choice.name}`,
+        label: `New ${templateLabel(choice, all)} note`,
+        open: () => void this.openNoteFromTemplate(choice)
+      })),
+      { key: "today", label: "Today's quick note", open: () => void this.openFloatingNote(false) }
+    ];
+    return entries.map((entry) => ({ ...entry, enabled: chosen.has(entry.key.toLowerCase()) }));
+  }
+  async setMenuEntryEnabled(key, on) {
+    this.menuItems = this.menuItems.filter((item) => item.toLowerCase() !== key.toLowerCase());
+    if (on)
+      this.menuItems.push(key);
+    await this.saveSettings();
+  }
   async saveSettings() {
-    await this.saveData({ ...this.settings, lastTemplate: this.lastTemplate });
+    await this.persist();
     this.refreshTemplateCommands();
   }
 };

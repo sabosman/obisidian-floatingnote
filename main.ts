@@ -92,6 +92,17 @@ export type TemplateChoice =
   | { kind: "blank" }
   | { kind: "file"; path: string; name: string };
 
+/** One possible entry in the app-icon menu (Dock / taskbar). */
+export interface MenuEntry {
+  /** "default" | "blank" | "today" | "file:<template name>" */
+  key: string;
+  label: string;
+  enabled: boolean;
+  open: () => void;
+}
+
+const DEFAULT_MENU_ITEMS = ["default", "blank"];
+
 export const DEFAULT_TEMPLATE: TemplateChoice = { kind: "default" };
 export const BLANK_TEMPLATE: TemplateChoice = { kind: "blank" };
 
@@ -145,6 +156,8 @@ export default class FloatingNotePlugin extends Plugin {
   settings: FloatingNoteSettings;
   /** templateId of the template used most recently; persisted next to the settings. */
   lastTemplate: string | null = null;
+  /** Keys of the app-icon menu entries the user switched on; persisted next to the settings. */
+  menuItems: string[] = [...DEFAULT_MENU_ITEMS];
 
   async onload() {
     await this.loadSettings();
@@ -285,7 +298,7 @@ export default class FloatingNotePlugin extends Plugin {
     if (id !== this.lastTemplate) {
       this.lastTemplate = id;
       try {
-        await this.saveData({ ...this.settings, lastTemplate: id });
+        await this.persist();
       } catch (err) {
         console.error("FloatingNote: could not save last used template", err);
       }
@@ -503,6 +516,9 @@ export default class FloatingNotePlugin extends Plugin {
         if (typeof data[key] === "string") this.settings[key] = data[key];
       }
       if (typeof data.lastTemplate === "string") this.lastTemplate = data.lastTemplate;
+      if (Array.isArray(data.menuItems)) {
+        this.menuItems = data.menuItems.filter((item): item is string => typeof item === "string");
+      }
       if (typeof data.alwaysOnTop === "boolean") {
         this.settings.alwaysOnTop = data.alwaysOnTop;
       }
@@ -547,8 +563,38 @@ export default class FloatingNotePlugin extends Plugin {
     }
   }
 
+  /** The single write path: settings plus the state kept next to them. */
+  private async persist() {
+    await this.saveData({ ...this.settings, lastTemplate: this.lastTemplate, menuItems: this.menuItems });
+  }
+
+  /** Every possible app-icon menu entry, in fixed order: Default, Blank, templates A–Z, Today's. */
+  listMenuEntries(): MenuEntry[] {
+    const all = this.listTemplates();
+    const chosen = new Set(this.menuItems.map(item => item.toLowerCase()));
+    const files = all.filter((c): c is TemplateChoice & { kind: "file" } => c.kind === "file")
+      .sort((a, b) => a.name.localeCompare(b.name));
+    const entries: Array<Omit<MenuEntry, "enabled">> = [
+      { key: "default", label: "New Default note", open: () => void this.openNoteFromTemplate(DEFAULT_TEMPLATE) },
+      { key: "blank", label: "New Blank note", open: () => void this.openNoteFromTemplate(BLANK_TEMPLATE) },
+      ...files.map(choice => ({
+        key: `file:${choice.name}`,
+        label: `New ${templateLabel(choice, all)} note`,
+        open: () => void this.openNoteFromTemplate(choice),
+      })),
+      { key: "today", label: "Today's quick note", open: () => void this.openFloatingNote(false) },
+    ];
+    return entries.map(entry => ({ ...entry, enabled: chosen.has(entry.key.toLowerCase()) }));
+  }
+
+  async setMenuEntryEnabled(key: string, on: boolean) {
+    this.menuItems = this.menuItems.filter(item => item.toLowerCase() !== key.toLowerCase());
+    if (on) this.menuItems.push(key);
+    await this.saveSettings();
+  }
+
   async saveSettings() {
-    await this.saveData({ ...this.settings, lastTemplate: this.lastTemplate });
+    await this.persist();
     // Folder settings may have changed; keep per-template commands in step.
     this.refreshTemplateCommands();
   }

@@ -960,3 +960,97 @@ describe("final review fixes", () => {
         expect(start).toHaveBeenCalled();
     });
 });
+
+// ── Menu entries (app-icon menu) ──────────────────────────────────────────
+
+describe("menu entries", () => {
+    beforeEach(() => {
+        jest.clearAllMocks();
+        jest.useFakeTimers();
+    });
+    afterEach(() => jest.useRealTimers());
+
+    async function setup(files: string[]) {
+        const plugin = makePlugin();
+        await plugin.loadSettings();
+        plugin.settings.templatesFolder = "Templates";
+        seedFolder(plugin, "Templates", files);
+        return plugin;
+    }
+
+    it("lists every entry in fixed order with defaults", async () => {
+        const plugin = await setup(["Templates/Todo.md", "Templates/Meeting.md"]);
+        plugin.lastTemplate = "file:Templates/Todo.md"; // must not affect menu order
+        const entries = plugin.listMenuEntries();
+        expect(entries.map(e => e.key)).toEqual(["default", "blank", "file:Meeting", "file:Todo", "today"]);
+        expect(entries.map(e => e.label)).toEqual(["New Default note", "New Blank note", "New Meeting note", "New Todo note", "Today's quick note"]);
+        expect(entries.map(e => e.enabled)).toEqual([true, true, false, false, false]);
+    });
+
+    it("uses the clash label", async () => {
+        const plugin = await setup(["Templates/Blank.md"]);
+        expect(plugin.listMenuEntries().find(e => e.key === "file:Blank")?.label).toBe("New Blank (template) note");
+    });
+
+    it("setMenuEntryEnabled persists and refreshes", async () => {
+        const plugin = await setup(["Templates/Meeting.md"]);
+        const save = jest.spyOn(plugin, "saveData");
+        const refresh = jest.spyOn(plugin, "refreshTemplateCommands");
+        await plugin.setMenuEntryEnabled("file:Meeting", true);
+        expect(plugin.menuItems).toContain("file:Meeting");
+        expect(save).toHaveBeenCalledWith(expect.objectContaining({ menuItems: expect.arrayContaining(["file:Meeting"]) }));
+        expect(refresh).toHaveBeenCalled();
+        await plugin.setMenuEntryEnabled("default", false);
+        expect(plugin.menuItems).not.toContain("default");
+    });
+
+    it("validates saved menuItems", async () => {
+        const bad = makePlugin();
+        (bad as unknown as { _setSavedData: (d: object) => void })._setSavedData({ menuItems: "x" });
+        await bad.loadSettings();
+        expect(bad.menuItems).toEqual(["default", "blank"]);
+        const mixed = makePlugin();
+        (mixed as unknown as { _setSavedData: (d: object) => void })._setSavedData({ menuItems: ["blank", 3, "file:Meeting"] });
+        await mixed.loadSettings();
+        expect(mixed.menuItems).toEqual(["blank", "file:Meeting"]);
+    });
+
+    it("keeps a choice for a template that disappears and returns", async () => {
+        const plugin = await setup(["Templates/Meeting.md"]);
+        await plugin.setMenuEntryEnabled("file:Meeting", true);
+        seedFolder(plugin, "Templates", []);
+        expect(plugin.listMenuEntries().map(e => e.key)).not.toContain("file:Meeting");
+        seedFolder(plugin, "Templates", ["Templates/Meeting.md"]);
+        expect(plugin.listMenuEntries().find(e => e.key === "file:Meeting")?.enabled).toBe(true);
+    });
+
+    it("matches a choice to a template case-insensitively", async () => {
+        const plugin = await setup(["Templates/meeting.md"]);
+        plugin.menuItems = ["file:Meeting"];
+        expect(plugin.listMenuEntries().find(e => e.key === "file:meeting")?.enabled).toBe(true);
+    });
+
+    it("saving last used keeps menu choices", async () => {
+        const plugin = await setup([]);
+        plugin.menuItems = ["today"];
+        (plugin.app.vault.create as jest.Mock).mockReset().mockImplementation(async (p: string) => mkTFile(p));
+        const save = jest.spyOn(plugin, "saveData");
+        await plugin.openNoteFromTemplate(BLANK_TEMPLATE);
+        expect(save).toHaveBeenCalledWith(expect.objectContaining({ menuItems: ["today"], lastTemplate: "blank" }));
+    });
+
+    it("each entry opens the right note", async () => {
+        const plugin = await setup(["Templates/Meeting.md"]);
+        const open = jest.spyOn(plugin, "openNoteFromTemplate").mockResolvedValue(undefined);
+        const today = jest.spyOn(plugin, "openFloatingNote").mockResolvedValue(undefined);
+        const byKey = Object.fromEntries(plugin.listMenuEntries().map(e => [e.key, e]));
+        byKey["default"].open();
+        byKey["blank"].open();
+        byKey["file:Meeting"].open();
+        byKey["today"].open();
+        expect(open.mock.calls.map(c => c[0])).toEqual([
+            DEFAULT_TEMPLATE, BLANK_TEMPLATE, { kind: "file", path: "Templates/Meeting.md", name: "Meeting" },
+        ]);
+        expect(today).toHaveBeenCalledWith(false);
+    });
+});
