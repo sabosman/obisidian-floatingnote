@@ -184,6 +184,9 @@ export default class FloatingNotePlugin extends Plugin {
   lastTemplate: string | null = null;
   /** Keys of the app-icon menu entries the user switched on; persisted next to the settings. */
   menuItems: string[] = [...DEFAULT_MENU_ITEMS];
+  private settingTab: FloatingNoteSettingTab | null = null;
+  /** What the settings page last showed, so it only re-renders when that changes. */
+  private settingsShape = "";
 
   async onload() {
     await this.loadSettings();
@@ -231,7 +234,8 @@ export default class FloatingNotePlugin extends Plugin {
     });
 
     // Settings tab
-    this.addSettingTab(new FloatingNoteSettingTab(this.app, this));
+    this.settingTab = new FloatingNoteSettingTab(this.app, this);
+    this.addSettingTab(this.settingTab);
   }
 
   /** Folder-template command ids currently registered → the template path and command name. */
@@ -282,6 +286,19 @@ export default class FloatingNotePlugin extends Plugin {
       });
     }
     this.applyAppMenu();
+    this.refreshSettingsTab();
+  }
+
+  /** Obsidian 1.13+ renders settings from definitions; ask it to rebuild them when they change. */
+  private refreshSettingsTab() {
+    const tab = this.settingTab as (FloatingNoteSettingTab & { update?: () => void }) | null;
+    if (!tab) return;
+    const groups = tab.getSettingDefinitions() as Array<{ items: Array<{ name: string; desc?: string }> }>;
+    const shape = JSON.stringify(groups.map(group =>
+      group.items.map(item => [item.name, item.desc ?? ""])));
+    if (shape === this.settingsShape) return;
+    this.settingsShape = shape;
+    if (typeof tab.update === "function") tab.update();
   }
 
   private appMenuErrorLogged = false;
@@ -739,6 +756,7 @@ export class TemplatePickerModal extends FuzzySuggestModal<TemplateChoice> {
   }
 }
 
+const MENU_DESC = "Entries shown when you right-click the Obsidian icon (Mac and Windows).";
 const TEMPLATES_FOLDER_DESC =
   "Folder with notes to use as templates. Leave blank to always open the default template.";
 const TEMPLATES_FOLDER_CLASH =
@@ -767,7 +785,7 @@ export class FloatingNoteSettingTab extends PluginSettingTab {
           },
           {
             name: "Templates folder",
-            desc: TEMPLATES_FOLDER_DESC,
+            desc: this.templatesFolderDesc(),
             control: { type: "text" as const, key: "templatesFolder", placeholder: "Templates/Floating" },
           },
           {
@@ -806,7 +824,34 @@ export class FloatingNoteSettingTab extends PluginSettingTab {
           },
         ],
       },
+      {
+        type: "group" as const,
+        heading: "Dock and taskbar menu",
+        items: this.plugin.listMenuEntries().map((entry, index) => ({
+          name: entry.label,
+          ...(index === 0 ? { desc: MENU_DESC } : {}),
+          control: { type: "toggle" as const, key: `menu:${entry.key}` },
+        })),
+      },
     ];
+  }
+
+  getControlValue(key: string): unknown {
+    if (key.startsWith("menu:")) {
+      const wanted = key.slice("menu:".length).toLowerCase();
+      return this.plugin.listMenuEntries().find(entry => entry.key.toLowerCase() === wanted)?.enabled ?? false;
+    }
+    return (this.plugin.settings as unknown as Record<string, unknown>)[key];
+  }
+
+  /** Obsidian 1.13+ would save `settings` alone; route through the plugin so nothing is dropped. */
+  async setControlValue(key: string, value: unknown): Promise<void> {
+    if (key.startsWith("menu:")) {
+      await this.plugin.setMenuEntryEnabled(key.slice("menu:".length), value === true);
+      return;
+    }
+    (this.plugin.settings as unknown as Record<string, unknown>)[key] = value;
+    await this.plugin.saveSettings();
   }
 
   private templatesFolderDesc(): string {
@@ -933,5 +978,20 @@ export class FloatingNoteSettingTab extends PluginSettingTab {
             await this.plugin.saveSettings();
           })
       );
+
+    // ── Dock / taskbar menu ─────────────────────────────────────────────────
+
+    new Setting(containerEl).setName("Dock and taskbar menu").setHeading().setDesc(MENU_DESC);
+    for (const entry of this.plugin.listMenuEntries()) {
+      new Setting(containerEl)
+        .setName(entry.label)
+        .addToggle((toggle) =>
+          toggle
+            .setValue(entry.enabled)
+            .onChange(async (value) => {
+              await this.plugin.setMenuEntryEnabled(entry.key, value);
+            })
+        );
+    }
   }
 }

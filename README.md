@@ -7,6 +7,8 @@ Floating Quick Note is an Obsidian plugin that lets you open a small, detached n
 - Opens a floating window that stays visible even when you use other apps like Meet, Zoom or Teams.
 - Comes with a button in the sidebar for quick access.
 - Start each note from the right template: meeting notes, a quick to-do, an empty page for ideas, or anything you keep in your templates folder.
+- Right-click the Obsidian icon in the Dock (Mac) or taskbar (Windows) to open a floating note without switching to Obsidian.
+- Open floating notes from Shortcuts, Raycast, Alfred or a Stream Deck with an `obsidian://` link.
 - You can customize the window size, transparency, and where your notes are saved.
 
 ## How to use it
@@ -38,6 +40,40 @@ Templates can use these placeholders:
 | `{{date:dddd D MMMM}}`, `{{time:HH[h]mm}}` | Date or time in your own [Moment.js format](https://momentjs.com/docs/#/displaying/format/) |
 
 Without a templates folder, the plugin works exactly as before: the sidebar button opens a Default note straight away.
+
+## Right-click menu and links
+
+### Dock and taskbar menu
+
+While Obsidian is running, right-click its icon in the Dock (Mac) or the taskbar (Windows) and pick an entry such as **New Meeting note**. The note opens in a floating window straight away.
+
+Choose which entries appear under **Settings → Floating Quick Note → Dock and taskbar menu**:
+
+- **New Default note** and **New Blank note** are on to begin with.
+- Each template in your templates folder has its own switch and stays off until you turn it on, so new templates never appear by themselves.
+- **Today's quick note** opens the note for today.
+
+Good to know:
+
+- The menu is only there while Obsidian is running. It's removed when you quit Obsidian or turn the plugin off.
+- macOS or Windows may bring the main Obsidian window forward as well. Minimise it, and the floating note stays on top.
+- If you have more than one vault open, the menu belongs to the vault that set it most recently.
+- Linux has no equivalent menu.
+
+### Links
+
+Anything that can open a link can start a floating note:
+
+| Link | Opens |
+|---|---|
+| `obsidian://floating-quick-note?template=Meeting` | A new note from the template "Meeting" (any capitalisation) |
+| `obsidian://floating-quick-note?template=blank` | A new empty note (`default` for the Default template) |
+| `obsidian://floating-quick-note?today` | Today's quick note |
+| `obsidian://floating-quick-note` | Same as the sidebar button |
+
+Add `&vault=My%20Vault` to pick a vault when you have several. Use `%20` for spaces in names, for example `template=Quick%20to-do`. Links work for every template, whether or not it's switched on for the menu.
+
+**Example: a macOS Shortcut.** Create a shortcut with the action **Open URLs** and the link `obsidian://floating-quick-note?template=Meeting`, then give it a keyboard shortcut in the Shortcuts app. Raycast and Alfred can open the same link as a quicklink.
 
 ## Settings
 

@@ -42,9 +42,12 @@ describe("settings compatibility", () => {
         const save = jest.spyOn(plugin, "saveData");
         const tab = new FloatingNoteSettingTab(plugin.app, plugin);
         const groups = tab.getSettingDefinitions();
-        expect(groups.map(group => group.heading)).toEqual(["Note preferences", "Window"]);
+        expect(groups.map(group => group.heading)).toEqual(["Note preferences", "Window", "Dock and taskbar menu"]);
         const controls = groups.flatMap(group => group.items.map(item => item.control));
-        expect(controls.map(control => control.key).sort()).toEqual(Object.keys(plugin.settings).sort());
+        const settingKeys = controls.map(control => control.key).filter(key => !key.startsWith("menu:"));
+        expect(settingKeys.sort()).toEqual(Object.keys(plugin.settings).sort());
+        const menuKeys = controls.map(control => control.key).filter(key => key.startsWith("menu:"));
+        expect(menuKeys).toEqual(plugin.listMenuEntries().map(entry => `menu:${entry.key}`));
         for (const control of controls) {
             if (control.type === "slider") {
                 const value = plugin.settings[control.key as "windowWidth" | "windowHeight" | "opacity"];
@@ -1231,5 +1234,65 @@ describe("app-icon menu", () => {
             remote.app = saved;
             logged.mockRestore();
         }
+    });
+});
+
+// ── Settings tab: menu toggles and Obsidian 1.13+ persistence ─────────────
+
+describe("settings tab", () => {
+    beforeEach(() => jest.clearAllMocks());
+
+    async function setup(files: string[] = []) {
+        const plugin = makePlugin();
+        await plugin.loadSettings();
+        plugin.settings.templatesFolder = "Templates";
+        seedFolder(plugin, "Templates", files);
+        const tab = new FloatingNoteSettingTab(plugin.app, plugin);
+        return { plugin, tab };
+    }
+
+    it("menu toggles read and write menu choices", async () => {
+        const { plugin, tab } = await setup(["Templates/Meeting.md"]);
+        expect(tab.getControlValue("menu:blank")).toBe(true);
+        expect(tab.getControlValue("menu:file:Meeting")).toBe(false);
+        const enable = jest.spyOn(plugin, "setMenuEntryEnabled");
+        await tab.setControlValue("menu:file:Meeting", true);
+        expect(enable).toHaveBeenCalledWith("file:Meeting", true);
+        expect(plugin.menuItems).toContain("file:Meeting");
+    });
+
+    it("saving a normal setting keeps last used and menu choices, and refreshes", async () => {
+        const { plugin, tab } = await setup();
+        plugin.lastTemplate = "blank";
+        plugin.menuItems = ["today"];
+        const save = jest.spyOn(plugin, "saveData");
+        const refresh = jest.spyOn(plugin, "refreshTemplateCommands");
+        await tab.setControlValue("noteFolder", "Inbox");
+        expect(tab.getControlValue("noteFolder")).toBe("Inbox");
+        expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ noteFolder: "Inbox", lastTemplate: "blank", menuItems: ["today"] }));
+        expect(refresh).toHaveBeenCalled();
+    });
+
+    it("shows the folder clash warning in definitions", async () => {
+        const { plugin, tab } = await setup();
+        plugin.settings.noteFolder = "Templates";
+        const item = tab.getSettingDefinitions()[0].items.find(i => i.name === "Templates folder");
+        expect(item?.desc).toMatch(/must differ from the notes folder/);
+    });
+
+    it("refreshes the settings tab when templates change", async () => {
+        const plugin = makePlugin();
+        await plugin.onload();
+        const tab = (plugin.addSettingTab as jest.Mock).mock.calls[0][0] as FloatingNoteSettingTab & { update?: jest.Mock };
+        tab.update = jest.fn();
+        plugin.refreshTemplateCommands();
+        expect(tab.update).toHaveBeenCalled();
+        tab.update = undefined; // Obsidian < 1.13
+        expect(() => plugin.refreshTemplateCommands()).not.toThrow();
+    });
+
+    it("display() renders the menu toggles without throwing", async () => {
+        const { tab } = await setup(["Templates/Meeting.md"]);
+        expect(() => tab.display()).not.toThrow();
     });
 });

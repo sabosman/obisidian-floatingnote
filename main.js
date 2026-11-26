@@ -104,6 +104,9 @@ var FloatingNotePlugin = class extends import_obsidian.Plugin {
     this.lastTemplate = null;
     /** Keys of the app-icon menu entries the user switched on; persisted next to the settings. */
     this.menuItems = [...DEFAULT_MENU_ITEMS];
+    this.settingTab = null;
+    /** What the settings page last showed, so it only re-renders when that changes. */
+    this.settingsShape = "";
     /** Folder-template command ids currently registered → the template path and command name. */
     this.templateCommands = /* @__PURE__ */ new Map();
     this.appMenuErrorLogged = false;
@@ -142,7 +145,8 @@ var FloatingNotePlugin = class extends import_obsidian.Plugin {
     this.addRibbonIcon("pin", "Open new floating quick note", () => {
       this.startNewNote();
     });
-    this.addSettingTab(new FloatingNoteSettingTab(this.app, this));
+    this.settingTab = new FloatingNoteSettingTab(this.app, this);
+    this.addSettingTab(this.settingTab);
   }
   isInTemplatesFolder(path) {
     const folder = this.getActiveTemplatesFolder();
@@ -190,6 +194,23 @@ var FloatingNotePlugin = class extends import_obsidian.Plugin {
       });
     }
     this.applyAppMenu();
+    this.refreshSettingsTab();
+  }
+  /** Obsidian 1.13+ renders settings from definitions; ask it to rebuild them when they change. */
+  refreshSettingsTab() {
+    const tab = this.settingTab;
+    if (!tab)
+      return;
+    const groups = tab.getSettingDefinitions();
+    const shape = JSON.stringify(groups.map((group) => group.items.map((item) => {
+      var _a;
+      return [item.name, (_a = item.desc) != null ? _a : ""];
+    })));
+    if (shape === this.settingsShape)
+      return;
+    this.settingsShape = shape;
+    if (typeof tab.update === "function")
+      tab.update();
   }
   /** Electron's app + Menu through remote, or null when Obsidian doesn't expose them. */
   getRemote() {
@@ -598,6 +619,7 @@ var TemplatePickerModal = class extends import_obsidian.FuzzySuggestModal {
     void this.plugin.openNoteFromTemplate(item);
   }
 };
+var MENU_DESC = "Entries shown when you right-click the Obsidian icon (Mac and Windows).";
 var TEMPLATES_FOLDER_DESC = "Folder with notes to use as templates. Leave blank to always open the default template.";
 var TEMPLATES_FOLDER_CLASH = "Templates folder must differ from the notes folder; it's ignored until changed.";
 var FloatingNoteSettingTab = class extends import_obsidian.PluginSettingTab {
@@ -620,7 +642,7 @@ var FloatingNoteSettingTab = class extends import_obsidian.PluginSettingTab {
           },
           {
             name: "Templates folder",
-            desc: TEMPLATES_FOLDER_DESC,
+            desc: this.templatesFolderDesc(),
             control: { type: "text", key: "templatesFolder", placeholder: "Templates/Floating" }
           },
           {
@@ -658,8 +680,34 @@ var FloatingNoteSettingTab = class extends import_obsidian.PluginSettingTab {
             control: { type: "slider", key: "opacity", min: 30, max: 100, step: 5 }
           }
         ]
+      },
+      {
+        type: "group",
+        heading: "Dock and taskbar menu",
+        items: this.plugin.listMenuEntries().map((entry, index) => ({
+          name: entry.label,
+          ...index === 0 ? { desc: MENU_DESC } : {},
+          control: { type: "toggle", key: `menu:${entry.key}` }
+        }))
       }
     ];
+  }
+  getControlValue(key) {
+    var _a, _b;
+    if (key.startsWith("menu:")) {
+      const wanted = key.slice("menu:".length).toLowerCase();
+      return (_b = (_a = this.plugin.listMenuEntries().find((entry) => entry.key.toLowerCase() === wanted)) == null ? void 0 : _a.enabled) != null ? _b : false;
+    }
+    return this.plugin.settings[key];
+  }
+  /** Obsidian 1.13+ would save `settings` alone; route through the plugin so nothing is dropped. */
+  async setControlValue(key, value) {
+    if (key.startsWith("menu:")) {
+      await this.plugin.setMenuEntryEnabled(key.slice("menu:".length), value === true);
+      return;
+    }
+    this.plugin.settings[key] = value;
+    await this.plugin.saveSettings();
   }
   templatesFolderDesc() {
     const { settings } = this.plugin;
@@ -722,5 +770,13 @@ var FloatingNoteSettingTab = class extends import_obsidian.PluginSettingTab {
         await this.plugin.saveSettings();
       })
     );
+    new import_obsidian.Setting(containerEl).setName("Dock and taskbar menu").setHeading().setDesc(MENU_DESC);
+    for (const entry of this.plugin.listMenuEntries()) {
+      new import_obsidian.Setting(containerEl).setName(entry.label).addToggle(
+        (toggle) => toggle.setValue(entry.enabled).onChange(async (value) => {
+          await this.plugin.setMenuEntryEnabled(entry.key, value);
+        })
+      );
+    }
   }
 };

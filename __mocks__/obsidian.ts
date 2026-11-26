@@ -166,6 +166,15 @@ export class PluginSettingTab {
     display() {
         return;
     }
+    /** Same as Obsidian 1.13+: read/write plugin.settings and save only that object. */
+    getControlValue(key: string): unknown {
+        return (this.plugin as unknown as { settings: Record<string, unknown> }).settings[key];
+    }
+    setControlValue(key: string, value: unknown): Promise<void> {
+        const settings = (this.plugin as unknown as { settings: Record<string, unknown> }).settings;
+        settings[key] = value;
+        return this.plugin.saveData(settings);
+    }
 }
 
 // ── Setting stub ──────────────────────────────────────────────────────────
