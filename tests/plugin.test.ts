@@ -11,7 +11,8 @@ import { BrowserWindow as remoteBrowserWindow, mockRemoteWin } from "../__mocks_
 
 // We import the plugin class *after* jest module mocks are in place.
 // ts-jest will pick up jest.config.js moduleNameMapper automatically.
-import FloatingNotePlugin, { FloatingNoteSettingTab } from "../main.ts";
+import FloatingNotePlugin, { FloatingNoteSettingTab, renderTemplate } from "../main.ts";
+import { moment } from "obsidian";
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
@@ -513,5 +514,43 @@ describe("Edge cases", () => {
         expect(calledContent).not.toContain("{{date}}");
         // Should contain a date-like string YYYY-MM-DD
         expect(calledContent).toMatch(/\d{4}-\d{2}-\d{2}/);
+    });
+});
+
+// ── renderTemplate ────────────────────────────────────────────────────────
+
+describe("renderTemplate", () => {
+    const fixedFormat = (p: string) => moment("2026-11-26T14:30:00").format(p);
+    const ctx = { title: "Meeting - 2026-11-26 14h30", dateFormat: "YYYY-MM-DD", timeFormat: "HH:mm", format: fixedFormat };
+
+    it("replaces every occurrence of date, time and title", () => {
+        expect(renderTemplate("{{date}} {{date}} {{time}} {{title}}", ctx))
+            .toBe("2026-11-26 2026-11-26 14:30 Meeting - 2026-11-26 14h30");
+    });
+    it("supports custom formats", () => {
+        expect(renderTemplate("{{date:dddd}} {{time:HH[h]}}", ctx)).toBe("Thursday 14h");
+    });
+    it("leaves unknown placeholders and Templater code alone", () => {
+        expect(renderTemplate("{{foo}} <% tp.date.now() %>", ctx)).toBe("{{foo}} <% tp.date.now() %>");
+    });
+    it("tolerates spaces inside braces", () => {
+        expect(renderTemplate("{{ date }}", ctx)).toBe("2026-11-26");
+    });
+
+    it("fills every placeholder in Default content, with title = file name", async () => {
+        const plugin = makePlugin();
+        await plugin.loadSettings();
+        plugin.settings.noteFolder = "";
+        plugin.settings.defaultNoteContent = "{{date}}|{{date}}|{{title}}";
+        (plugin.app.vault.create as jest.Mock).mockReset().mockResolvedValue(mkTFile("note.md"));
+
+        await (plugin as unknown as { createNewQuickNote(): Promise<TFile> }).createNewQuickNote();
+
+        const [path, content]: [string, string] = (plugin.app.vault.create as jest.Mock).mock.calls[0];
+        expect(content).not.toContain("{{");
+        const [d1, d2, title] = content.split("|");
+        expect(d1).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
+        expect(d2).toBe(d1);
+        expect(title).toBe(path.replace(/\.md$/, ""));
     });
 });

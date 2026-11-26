@@ -25,12 +25,23 @@ var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: tru
 var main_exports = {};
 __export(main_exports, {
   FloatingNoteSettingTab: () => FloatingNoteSettingTab,
-  default: () => FloatingNotePlugin
+  default: () => FloatingNotePlugin,
+  renderTemplate: () => renderTemplate
 });
 module.exports = __toCommonJS(main_exports);
 var import_obsidian = require("obsidian");
 var runtimeRequire = typeof require === "function" ? require : null;
 var currentMoment = import_obsidian.moment;
+var PLACEHOLDER = /\{\{\s*(date|time|title)(?::([^}]*))?\s*\}\}/g;
+function renderTemplate(content, ctx) {
+  return content.replace(PLACEHOLDER, (_match, name, custom) => {
+    if (name === "title")
+      return ctx.title;
+    const fallback = name === "date" ? ctx.dateFormat : ctx.timeFormat;
+    return ctx.format((custom == null ? void 0 : custom.trim()) || fallback);
+  });
+}
+var formatNow = (pattern) => currentMoment().format(pattern);
 var LEGACY_DEFAULT_SETTINGS = {
   noteFolder: "Call Notes",
   noteTitleFormat: "Call - YYYY-MM-DD HH[h]mm",
@@ -154,15 +165,18 @@ var FloatingNotePlugin = class extends import_obsidian.Plugin {
   async createNewQuickNote() {
     const folder = this.settings.noteFolder;
     const title = currentMoment().format(this.settings.noteTitleFormat);
-    const content = this.settings.defaultNoteContent.replace(
-      "{{date}}",
-      currentMoment().format("YYYY-MM-DD HH:mm")
-    );
     await this.ensureFolderExists(folder);
     const MAX_ATTEMPTS = 100;
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
       const suffix = attempt === 1 ? "" : ` (${attempt})`;
-      const candidate = folder ? `${folder}/${title}${suffix}.md` : `${title}${suffix}.md`;
+      const name = `${title}${suffix}`;
+      const candidate = folder ? `${folder}/${name}.md` : `${name}.md`;
+      const content = renderTemplate(this.settings.defaultNoteContent, {
+        title: name,
+        dateFormat: "YYYY-MM-DD HH:mm",
+        timeFormat: "HH:mm",
+        format: formatNow
+      });
       try {
         return await this.app.vault.create(candidate, content);
       } catch (e) {
@@ -179,10 +193,12 @@ var FloatingNotePlugin = class extends import_obsidian.Plugin {
     if (existing instanceof import_obsidian.TFile) {
       return existing;
     }
-    const content = this.settings.defaultNoteContent.replace(
-      "{{date}}",
-      currentMoment().format("YYYY-MM-DD")
-    );
+    const content = renderTemplate(this.settings.defaultNoteContent, {
+      title,
+      dateFormat: "YYYY-MM-DD",
+      timeFormat: "HH:mm",
+      format: formatNow
+    });
     await this.ensureFolderExists(folder);
     return await this.app.vault.create(path, content);
   }

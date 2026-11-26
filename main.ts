@@ -61,6 +61,30 @@ const runtimeRequire: RuntimeRequire | null =
 // use independently of Moment's namespace/export-assignment interoperability.
 const currentMoment = moment as unknown as () => { format(pattern: string): string };
 
+export interface RenderContext {
+  /** New note's file name without `.md`. */
+  title: string;
+  /** Format for a bare {{date}}. */
+  dateFormat: string;
+  /** Format for a bare {{time}}. */
+  timeFormat: string;
+  /** Formats "now" with a Moment pattern. */
+  format: (pattern: string) => string;
+}
+
+const PLACEHOLDER = /\{\{\s*(date|time|title)(?::([^}]*))?\s*\}\}/g;
+
+/** Fill {{date}}, {{time}}, {{title}} and {{date:FMT}} / {{time:FMT}}; leave anything else untouched. */
+export function renderTemplate(content: string, ctx: RenderContext): string {
+  return content.replace(PLACEHOLDER, (_match, name: string, custom: string | undefined) => {
+    if (name === "title") return ctx.title;
+    const fallback = name === "date" ? ctx.dateFormat : ctx.timeFormat;
+    return ctx.format(custom?.trim() || fallback);
+  });
+}
+
+const formatNow = (pattern: string) => currentMoment().format(pattern);
+
 const LEGACY_DEFAULT_SETTINGS = {
   noteFolder: "Call Notes",
   noteTitleFormat: "Call - YYYY-MM-DD HH[h]mm",
@@ -219,10 +243,6 @@ export default class FloatingNotePlugin extends Plugin {
   private async createNewQuickNote(): Promise<TFile | null> {
     const folder = this.settings.noteFolder;
     const title = currentMoment().format(this.settings.noteTitleFormat);
-    const content = this.settings.defaultNoteContent.replace(
-      "{{date}}",
-      currentMoment().format("YYYY-MM-DD HH:mm")
-    );
 
     await this.ensureFolderExists(folder);
 
@@ -230,9 +250,14 @@ export default class FloatingNotePlugin extends Plugin {
     const MAX_ATTEMPTS = 100;
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
       const suffix = attempt === 1 ? "" : ` (${attempt})`;
-      const candidate = folder
-        ? `${folder}/${title}${suffix}.md`
-        : `${title}${suffix}.md`;
+      const name = `${title}${suffix}`;
+      const candidate = folder ? `${folder}/${name}.md` : `${name}.md`;
+      const content = renderTemplate(this.settings.defaultNoteContent, {
+        title: name,
+        dateFormat: "YYYY-MM-DD HH:mm",
+        timeFormat: "HH:mm",
+        format: formatNow,
+      });
       try {
         return await this.app.vault.create(candidate, content);
       } catch {
@@ -253,10 +278,12 @@ export default class FloatingNotePlugin extends Plugin {
       return existing;
     }
 
-    const content = this.settings.defaultNoteContent.replace(
-      "{{date}}",
-      currentMoment().format("YYYY-MM-DD")
-    );
+    const content = renderTemplate(this.settings.defaultNoteContent, {
+      title,
+      dateFormat: "YYYY-MM-DD",
+      timeFormat: "HH:mm",
+      format: formatNow,
+    });
 
     await this.ensureFolderExists(folder);
     return await this.app.vault.create(path, content);
