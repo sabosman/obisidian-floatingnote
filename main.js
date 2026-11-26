@@ -129,6 +129,7 @@ var FloatingNotePlugin = class extends import_obsidian.Plugin {
     this.registerEvent(this.app.vault.on("create", (file) => refreshIfTemplate(file.path)));
     this.registerEvent(this.app.vault.on("delete", (file) => refreshIfTemplate(file.path)));
     this.registerEvent(this.app.vault.on("rename", (file, oldPath) => refreshIfTemplate(file.path, oldPath)));
+    this.registerObsidianProtocolHandler("floating-quick-note", (params) => this.handleLink(params));
     this.addRibbonIcon("pin", "Open new floating quick note", () => {
       this.startNewNote();
     });
@@ -179,6 +180,26 @@ var FloatingNotePlugin = class extends import_obsidian.Plugin {
         }
       });
     }
+  }
+  /** Handle obsidian://floating-quick-note links. `vault` is used by Obsidian itself for routing. */
+  handleLink(params) {
+    var _a;
+    if ("today" in params) {
+      void this.openFloatingNote(false);
+      return;
+    }
+    const wanted = ((_a = params.template) != null ? _a : "").trim();
+    if (!wanted) {
+      this.startNewNote();
+      return;
+    }
+    const lower = wanted.toLowerCase();
+    const choice = lower === "default" ? DEFAULT_TEMPLATE : lower === "blank" ? BLANK_TEMPLATE : this.listTemplates().find((c) => c.kind === "file" && c.name.toLowerCase() === lower);
+    if (!choice) {
+      new import_obsidian.Notice(`Template "${wanted}" not found.`);
+      return;
+    }
+    void this.openNoteFromTemplate(choice);
   }
   /** Ribbon / "Open new note": a Default note straight away, or the template list once a folder is set. */
   startNewNote() {

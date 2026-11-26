@@ -122,6 +122,7 @@ export class Plugin extends EventEmitter {
     addCommand = jest.fn();
     removeCommand: jest.Mock | undefined = jest.fn();
     registerEvent = jest.fn();
+    registerObsidianProtocolHandler = jest.fn();
     addRibbonIcon = jest.fn();
     addSettingTab = jest.fn();
 }

@@ -1054,3 +1054,80 @@ describe("menu entries", () => {
         expect(today).toHaveBeenCalledWith(false);
     });
 });
+
+// ── obsidian://floating-quick-note link ───────────────────────────────────
+
+describe("floating-quick-note link", () => {
+    beforeEach(() => jest.clearAllMocks());
+
+    async function setup(files: string[]) {
+        const plugin = makePlugin();
+        await plugin.loadSettings();
+        plugin.settings.templatesFolder = "Templates";
+        seedFolder(plugin, "Templates", files);
+        const open = jest.spyOn(plugin, "openNoteFromTemplate").mockResolvedValue(undefined);
+        const floating = jest.spyOn(plugin, "openFloatingNote").mockResolvedValue(undefined);
+        const start = jest.spyOn(plugin, "startNewNote").mockImplementation(() => undefined);
+        return { plugin, open, floating, start };
+    }
+    const link = (params: Record<string, string>) => ({ action: "floating-quick-note", ...params });
+
+    it("registers the floating-quick-note link on load", async () => {
+        const plugin = makePlugin();
+        await plugin.onload();
+        const [action, handler] = (plugin.registerObsidianProtocolHandler as jest.Mock).mock.calls[0];
+        expect(action).toBe("floating-quick-note");
+        const handle = jest.spyOn(plugin, "handleLink").mockImplementation(() => undefined);
+        handler(link({ today: "true" }));
+        expect(handle).toHaveBeenCalledWith(link({ today: "true" }));
+    });
+
+    it("opens today's note for ?today", async () => {
+        const { plugin, floating, open } = await setup([]);
+        plugin.handleLink(link({ today: "true", template: "Blank" }));
+        expect(floating).toHaveBeenCalledWith(false);
+        expect(open).not.toHaveBeenCalled();
+    });
+
+    it("opens a built-in by name", async () => {
+        const { plugin, open } = await setup(["Templates/Default.md"]);
+        plugin.handleLink(link({ template: "Blank" }));
+        plugin.handleLink(link({ template: "default" }));
+        expect(open.mock.calls.map(c => c[0])).toEqual([BLANK_TEMPLATE, DEFAULT_TEMPLATE]);
+    });
+
+    it("matches template names case-insensitively", async () => {
+        const { plugin, open } = await setup(["Templates/Meeting.md"]);
+        plugin.handleLink(link({ template: "meeting" }));
+        expect(open).toHaveBeenCalledWith({ kind: "file", path: "Templates/Meeting.md", name: "Meeting" });
+    });
+
+    it("finds a template whose name has spaces and symbols", async () => {
+        const { plugin, open } = await setup(["Templates/Q&A #1 ?.md"]);
+        plugin.handleLink(link({ template: "Q&A #1 ?" }));
+        expect(open).toHaveBeenCalledWith({ kind: "file", path: "Templates/Q&A #1 ?.md", name: "Q&A #1 ?" });
+    });
+
+    it("works for a template that is not switched on in the menu", async () => {
+        const { plugin, open } = await setup(["Templates/Meeting.md"]);
+        plugin.menuItems = [];
+        plugin.handleLink(link({ template: "Meeting" }));
+        expect(open).toHaveBeenCalled();
+    });
+
+    it("shows a notice for an unknown template", async () => {
+        const { plugin, open, start } = await setup([]);
+        const notices = (Notice as unknown as { messages: string[] }).messages;
+        notices.length = 0;
+        plugin.handleLink(link({ template: "Nope" }));
+        expect(notices).toContain('Template "Nope" not found.');
+        expect(open).not.toHaveBeenCalled();
+        expect(start).not.toHaveBeenCalled();
+    });
+
+    it("no parameter behaves like the ribbon", async () => {
+        const { plugin, start } = await setup([]);
+        plugin.handleLink(link({ vault: "My Vault" }));
+        expect(start).toHaveBeenCalled();
+    });
+});
