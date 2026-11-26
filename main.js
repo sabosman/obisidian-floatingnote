@@ -66,6 +66,12 @@ function cleanFolder(path) {
   const normalized = (0, import_obsidian.normalizePath)(trimmed);
   return normalized === "/" ? "" : normalized;
 }
+function shortHash(text) {
+  let hash = 5381;
+  for (const ch of text)
+    hash = (hash * 33 ^ ch.charCodeAt(0)) >>> 0;
+  return hash.toString(36).slice(0, 6);
+}
 var formatNow = (pattern) => currentMoment().format(pattern);
 var LEGACY_DEFAULT_SETTINGS = {
   noteFolder: "Call Notes",
@@ -87,7 +93,7 @@ var FloatingNotePlugin = class extends import_obsidian.Plugin {
     super(...arguments);
     /** templateId of the template used most recently; persisted next to the settings. */
     this.lastTemplate = null;
-    /** Folder-template command ids currently registered → template path. */
+    /** Folder-template command ids currently registered → the template path and command name. */
     this.templateCommands = /* @__PURE__ */ new Map();
   }
   async onload() {
@@ -131,30 +137,37 @@ var FloatingNotePlugin = class extends import_obsidian.Plugin {
   }
   /** Register a command per folder template and drop ones whose template is gone. Idempotent. */
   refreshTemplateCommands() {
+    const all = this.listTemplates();
     const current = /* @__PURE__ */ new Map();
-    for (const choice of this.listTemplates()) {
-      if (choice.kind === "file") {
-        current.set(`new-template-${choice.path.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`, choice);
-      }
-    }
-    if (typeof this.removeCommand === "function") {
-      for (const id of this.templateCommands.keys()) {
-        if (!current.has(id)) {
-          this.removeCommand(id);
-          this.templateCommands.delete(id);
-        }
-      }
-    }
-    for (const [id, choice] of current) {
-      if (this.templateCommands.get(id) === choice.path)
+    for (const choice of all) {
+      if (choice.kind !== "file")
         continue;
-      this.templateCommands.set(id, choice.path);
-      const { path, name } = choice;
+      const slug = choice.name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-");
+      let id = `new-template-${slug}`;
+      if (current.has(id))
+        id = `${id}-${shortHash(choice.name)}`;
+      current.set(id, { path: choice.path, name: choice.name, label: templateLabel(choice, all) });
+    }
+    const canRemove = typeof this.removeCommand === "function";
+    for (const [id, registered] of this.templateCommands) {
+      const next = current.get(id);
+      if (next && next.path === registered.path && next.label === registered.name)
+        continue;
+      if (canRemove) {
+        this.removeCommand(id);
+        this.templateCommands.delete(id);
+      }
+    }
+    for (const [id, { path, name, label }] of current) {
+      const registered = this.templateCommands.get(id);
+      if (registered && registered.path === path && registered.name === label)
+        continue;
+      this.templateCommands.set(id, { path, name: label });
       this.addCommand({
         id,
-        name: `New ${name} note`,
+        name: `New ${label} note`,
         callback: () => {
-          if (this.app.vault.getAbstractFileByPath(path) instanceof import_obsidian.TFile) {
+          if (this.isInTemplatesFolder(path) && this.app.vault.getAbstractFileByPath(path) instanceof import_obsidian.TFile) {
             void this.openNoteFromTemplate({ kind: "file", path, name });
           } else {
             new import_obsidian.Notice(`Template "${name}" no longer exists.`);
@@ -200,9 +213,16 @@ var FloatingNotePlugin = class extends import_obsidian.Plugin {
       new import_obsidian.Notice("Failed to create or find a quick note.");
       return;
     }
-    this.lastTemplate = templateId(choice);
-    await this.saveSettings();
     await this.openFileInPopout(file);
+    const id = templateId(choice);
+    if (id !== this.lastTemplate) {
+      this.lastTemplate = id;
+      try {
+        await this.saveData({ ...this.settings, lastTemplate: id });
+      } catch (err) {
+        console.error("FloatingNote: could not save last used template", err);
+      }
+    }
   }
   async openFileInPopout(file) {
     var _a;

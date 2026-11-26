@@ -115,6 +115,13 @@ function cleanFolder(path: string): string {
   return normalized === "/" ? "" : normalized;
 }
 
+/** Short, stable base-36 hash, used to tell apart templates whose names slug the same. */
+function shortHash(text: string): string {
+  let hash = 5381;
+  for (const ch of text) hash = ((hash * 33) ^ ch.charCodeAt(0)) >>> 0;
+  return hash.toString(36).slice(0, 6);
+}
+
 const formatNow = (pattern: string) => currentMoment().format(pattern);
 
 const LEGACY_DEFAULT_SETTINGS = {
@@ -185,8 +192,8 @@ export default class FloatingNotePlugin extends Plugin {
     this.addSettingTab(new FloatingNoteSettingTab(this.app, this));
   }
 
-  /** Folder-template command ids currently registered → template path. */
-  private templateCommands = new Map<string, string>();
+  /** Folder-template command ids currently registered → the template path and command name. */
+  private templateCommands = new Map<string, { path: string; name: string }>();
 
   private isInTemplatesFolder(path: string): boolean {
     const folder = this.getActiveTemplatesFolder();
@@ -195,30 +202,35 @@ export default class FloatingNotePlugin extends Plugin {
 
   /** Register a command per folder template and drop ones whose template is gone. Idempotent. */
   refreshTemplateCommands() {
-    const current = new Map<string, TemplateChoice & { kind: "file" }>();
-    for (const choice of this.listTemplates()) {
-      if (choice.kind === "file") {
-        current.set(`new-template-${choice.path.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`, choice);
-      }
+    const all = this.listTemplates();
+    const current = new Map<string, { path: string; name: string; label: string }>();
+    for (const choice of all) {
+      if (choice.kind !== "file") continue;
+      // Ids come from the template's name (not its folder) so hotkeys survive moving the folder.
+      const slug = choice.name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-");
+      let id = `new-template-${slug}`;
+      if (current.has(id)) id = `${id}-${shortHash(choice.name)}`;
+      current.set(id, { path: choice.path, name: choice.name, label: templateLabel(choice, all) });
     }
+    const canRemove = typeof this.removeCommand === "function";
     // removeCommand exists from Obsidian 1.7.2; on older versions stale commands stay until restart.
-    if (typeof this.removeCommand === "function") {
-      for (const id of this.templateCommands.keys()) {
-        if (!current.has(id)) {
-          this.removeCommand(id);
-          this.templateCommands.delete(id);
-        }
+    for (const [id, registered] of this.templateCommands) {
+      const next = current.get(id);
+      if (next && next.path === registered.path && next.label === registered.name) continue;
+      if (canRemove) {
+        this.removeCommand(id);
+        this.templateCommands.delete(id);
       }
     }
-    for (const [id, choice] of current) {
-      if (this.templateCommands.get(id) === choice.path) continue;
-      this.templateCommands.set(id, choice.path);
-      const { path, name } = choice;
+    for (const [id, { path, name, label }] of current) {
+      const registered = this.templateCommands.get(id);
+      if (registered && registered.path === path && registered.name === label) continue;
+      this.templateCommands.set(id, { path, name: label });
       this.addCommand({
         id,
-        name: `New ${name} note`,
+        name: `New ${label} note`,
         callback: () => {
-          if (this.app.vault.getAbstractFileByPath(path) instanceof TFile) {
+          if (this.isInTemplatesFolder(path) && this.app.vault.getAbstractFileByPath(path) instanceof TFile) {
             void this.openNoteFromTemplate({ kind: "file", path, name });
           } else {
             new Notice(`Template "${name}" no longer exists.`);
@@ -267,9 +279,17 @@ export default class FloatingNotePlugin extends Plugin {
       new Notice("Failed to create or find a quick note.");
       return;
     }
-    this.lastTemplate = templateId(choice);
-    await this.saveSettings();
     await this.openFileInPopout(file);
+    // Remember the choice after the window is up, so a slow or failing save never delays or blocks it.
+    const id = templateId(choice);
+    if (id !== this.lastTemplate) {
+      this.lastTemplate = id;
+      try {
+        await this.saveData({ ...this.settings, lastTemplate: id });
+      } catch (err) {
+        console.error("FloatingNote: could not save last used template", err);
+      }
+    }
   }
 
   private async openFileInPopout(file: TFile) {

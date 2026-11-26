@@ -823,7 +823,7 @@ describe("per-template commands", () => {
 
     it("registers one command per folder template", async () => {
         const plugin = await loaded(["Templates/Meeting.md"]);
-        const cmd = added(plugin).find(c => c.id === "new-template-templates-meeting-md");
+        const cmd = added(plugin).find(c => c.id === "new-template-meeting");
         expect(cmd?.name).toBe("New Meeting note");
     });
 
@@ -831,10 +831,10 @@ describe("per-template commands", () => {
         const plugin = await loaded(["Templates/Meeting.md", "Templates/Todo.md"]);
         plugin.refreshTemplateCommands();
         plugin.refreshTemplateCommands();
-        expect(added(plugin).filter(c => c.id === "new-template-templates-todo-md")).toHaveLength(1);
+        expect(added(plugin).filter(c => c.id === "new-template-todo")).toHaveLength(1);
         seedFolder(plugin, "Templates", ["Templates/Meeting.md"]);
         plugin.refreshTemplateCommands();
-        expect(removed(plugin)).toEqual(["new-template-templates-todo-md"]);
+        expect(removed(plugin)).toEqual(["new-template-todo"]);
     });
 
     it("refresh works without removeCommand (Obsidian < 1.7.2)", async () => {
@@ -846,7 +846,7 @@ describe("per-template commands", () => {
 
     it("stale command shows a notice and falls back", async () => {
         const plugin = await loaded(["Templates/Meeting.md"]);
-        const cmd = added(plugin).find(c => c.id === "new-template-templates-meeting-md") as Cmd;
+        const cmd = added(plugin).find(c => c.id === "new-template-meeting") as Cmd;
         seedFolder(plugin, "Templates", []);
         const notices = (Notice as unknown as { messages: string[] }).messages;
         notices.length = 0;
@@ -859,7 +859,7 @@ describe("per-template commands", () => {
     it("a template command opens that template", async () => {
         const plugin = await loaded(["Templates/Meeting.md"]);
         const open = jest.spyOn(plugin, "openNoteFromTemplate").mockResolvedValue(undefined);
-        added(plugin).find(c => c.id === "new-template-templates-meeting-md")?.callback();
+        added(plugin).find(c => c.id === "new-template-meeting")?.callback();
         expect(open).toHaveBeenCalledWith({ kind: "file", path: "Templates/Meeting.md", name: "Meeting" });
     });
 
@@ -881,5 +881,82 @@ describe("per-template commands", () => {
         plugin.settings.templatesFolder = "Other";
         await plugin.saveSettings();
         expect(refresh).toHaveBeenCalled();
+    });
+});
+
+// ── Final review fixes ────────────────────────────────────────────────────
+
+describe("final review fixes", () => {
+    beforeEach(() => {
+        jest.clearAllMocks();
+        jest.useFakeTimers();
+    });
+    afterEach(() => jest.useRealTimers());
+
+    type Cmd = { id: string; name: string; callback: () => void };
+    const added = (plugin: FloatingNotePlugin): Cmd[] => (plugin.addCommand as jest.Mock).mock.calls.map(c => c[0]);
+    async function loaded(files: string[]) {
+        const plugin = makePlugin();
+        (plugin as unknown as { _setSavedData: (d: object) => void })._setSavedData({ templatesFolder: "Templates" });
+        seedFolder(plugin, "Templates", files);
+        await plugin.onload();
+        return plugin;
+    }
+    const templateCmds = (plugin: FloatingNotePlugin) => added(plugin).filter(c => c.id.startsWith("new-template-"));
+
+    it("gives every template its own command, even with non-ASCII or punctuation-only differences", async () => {
+        const plugin = await loaded(["Templates/会議.md", "Templates/メモ.md", "Templates/To-do.md", "Templates/To do.md", "Templates/Réunion.md"]);
+        const cmds = templateCmds(plugin);
+        expect(cmds).toHaveLength(5);
+        expect(new Set(cmds.map(c => c.id)).size).toBe(5);
+        expect(cmds.map(c => c.id)).toContain("new-template-会議");
+        expect(cmds.map(c => c.id)).toContain("new-template-réunion");
+    });
+
+    it("keeps command ids when the templates folder is renamed", async () => {
+        const plugin = await loaded(["Templates/Meeting.md"]);
+        plugin.settings.templatesFolder = "Floating";
+        seedFolder(plugin, "Floating", ["Floating/Meeting.md"]);
+        plugin.refreshTemplateCommands();
+        expect(templateCmds(plugin).map(c => c.id)).toEqual(["new-template-meeting", "new-template-meeting"]);
+    });
+
+    it("names a clashing folder template's command distinctly from the built-in", async () => {
+        const plugin = await loaded(["Templates/Blank.md"]);
+        expect(templateCmds(plugin).map(c => c.name)).toEqual(["New Blank (template) note"]);
+    });
+
+    it("opens the window even when saving last used fails", async () => {
+        const plugin = makePlugin();
+        await plugin.loadSettings();
+        (plugin.app.vault.create as jest.Mock).mockReset().mockImplementation(async (p: string) => mkTFile(p));
+        jest.spyOn(plugin, "saveData").mockRejectedValue(new Error("disk full"));
+        const logged = jest.spyOn(console, "error").mockImplementation(() => undefined);
+        await plugin.openNoteFromTemplate(BLANK_TEMPLATE);
+        expect(plugin.app.workspace.openPopoutLeaf).toHaveBeenCalledTimes(1);
+        expect(logged).toHaveBeenCalled();
+        logged.mockRestore();
+    });
+
+    it("does not save when the template used is already the last used", async () => {
+        const plugin = makePlugin();
+        await plugin.loadSettings();
+        plugin.lastTemplate = "blank";
+        (plugin.app.vault.create as jest.Mock).mockReset().mockImplementation(async (p: string) => mkTFile(p));
+        const save = jest.spyOn(plugin, "saveData");
+        await plugin.openNoteFromTemplate(BLANK_TEMPLATE);
+        expect(save).not.toHaveBeenCalled();
+    });
+
+    it("a leftover command for a template outside the current folder falls back", async () => {
+        const plugin = await loaded(["Templates/Meeting.md"]);
+        const cmd = templateCmds(plugin)[0];
+        (plugin as unknown as { removeCommand: undefined }).removeCommand = undefined; // Obsidian < 1.7.2
+        plugin.settings.templatesFolder = "Other";
+        const start = jest.spyOn(plugin, "startNewNote").mockImplementation(() => undefined);
+        const open = jest.spyOn(plugin, "openNoteFromTemplate").mockResolvedValue(undefined);
+        cmd.callback();
+        expect(open).not.toHaveBeenCalled();
+        expect(start).toHaveBeenCalled();
     });
 });
