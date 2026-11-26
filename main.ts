@@ -35,7 +35,7 @@ interface FloatingNoteSettings {
 interface FloatingWindowHandle {
   id?: number;
   setAlwaysOnTop(flag: boolean, level?: string): void;
-  setVisibleOnAllWorkspaces(flag: boolean, options?: { visibleOnFullScreen?: boolean }): void;
+  setVisibleOnAllWorkspaces(flag: boolean): void;
   setOpacity(opacity: number): void;
   setTitle?(title: string): void;
 }
@@ -511,8 +511,9 @@ export default class FloatingNotePlugin extends Plugin {
         if (this.settings.alwaysOnTop) {
           // 'floating' level keeps it above most windows but below system UI
           win.setAlwaysOnTop(true, "floating");
-          // Visible on every macOS Space, including full-screen apps' Spaces
-          win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+          // Visible on every macOS Space / virtual desktop. Not `visibleOnFullScreen`:
+          // Electron then hides Obsidian's Dock icon (and menu bar) until restart.
+          win.setVisibleOnAllWorkspaces(true);
         }
 
         if (this.settings.opacity < 100) {
@@ -543,7 +544,7 @@ export default class FloatingNotePlugin extends Plugin {
       if (win) {
         if (this.settings.alwaysOnTop) {
           win.setAlwaysOnTop(true, "floating");
-          win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+          win.setVisibleOnAllWorkspaces(true);
         }
         if (this.settings.opacity < 100) {
           win.setOpacity(this.settings.opacity / 100);

@@ -57,7 +57,7 @@ Good to know:
 
 - The menu is only there while Obsidian is running. It's removed when you quit Obsidian or turn the plugin off.
 - macOS or Windows may bring the main Obsidian window forward as well. Minimise it, and the floating note stays on top.
-- On a Mac, when the app in front is in full screen, macOS switches to Obsidian's desktop as the note opens. Swipe back to the full-screen app: the floating note is there, on top.
+- On a Mac, floating notes can't appear over apps in full screen: macOS only allows that if Obsidian gives up its Dock icon. Take the app out of full screen (or use a split view) to keep the note next to it.
 - If you have more than one vault open, the menu belongs to the vault that set it most recently.
 - Linux has no equivalent menu.
 

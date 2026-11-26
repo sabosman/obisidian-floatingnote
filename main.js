@@ -400,7 +400,7 @@ var FloatingNotePlugin = class extends import_obsidian.Plugin {
       if (win) {
         if (this.settings.alwaysOnTop) {
           win.setAlwaysOnTop(true, "floating");
-          win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+          win.setVisibleOnAllWorkspaces(true);
         }
         if (this.settings.opacity < 100) {
           win.setOpacity(this.settings.opacity / 100);
@@ -425,7 +425,7 @@ var FloatingNotePlugin = class extends import_obsidian.Plugin {
       if (win) {
         if (this.settings.alwaysOnTop) {
           win.setAlwaysOnTop(true, "floating");
-          win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+          win.setVisibleOnAllWorkspaces(true);
         }
         if (this.settings.opacity < 100) {
           win.setOpacity(this.settings.opacity / 100);

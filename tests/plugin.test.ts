@@ -404,8 +404,7 @@ describe("applyWindowSettings (Electron remote)", () => {
         (plugin as unknown as { applyWindowSettings(): void }).applyWindowSettings();
 
         expect(mockWin.setAlwaysOnTop).toHaveBeenCalledWith(true, "floating");
-        // visibleOnFullScreen lets the note sit over full-screen apps on macOS.
-        expect(mockWin.setVisibleOnAllWorkspaces).toHaveBeenCalledWith(true, { visibleOnFullScreen: true });
+        expect(mockWin.setVisibleOnAllWorkspaces).toHaveBeenCalledWith(true);
     });
 
     it("targets the newest window (the new note) even when no window has focus", async () => {
@@ -416,14 +415,27 @@ describe("applyWindowSettings (Electron remote)", () => {
         const mainWin = { ...mockWin, id: 1, setAlwaysOnTop: jest.fn(), setVisibleOnAllWorkspaces: jest.fn(), setOpacity: jest.fn(), setTitle: jest.fn() };
         const popout = { ...mockWin, id: 5, setAlwaysOnTop: jest.fn(), setVisibleOnAllWorkspaces: jest.fn(), setOpacity: jest.fn(), setTitle: jest.fn() };
         remote.BrowserWindow.getAllWindows.mockReturnValueOnce([popout, mainWin]);
-        remote.BrowserWindow.getFocusedWindow.mockReturnValueOnce(null);
+        remote.BrowserWindow.getFocusedWindow.mockReturnValue(null); // beforeEach restores it
 
         (plugin as unknown as { applyWindowSettings(): void }).applyWindowSettings();
 
         expect(popout.setAlwaysOnTop).toHaveBeenCalledWith(true, "floating");
-        expect(popout.setVisibleOnAllWorkspaces).toHaveBeenCalledWith(true, { visibleOnFullScreen: true });
+        expect(popout.setVisibleOnAllWorkspaces).toHaveBeenCalledWith(true);
         expect(popout.setOpacity).toHaveBeenCalledWith(0.8);
         expect(mainWin.setAlwaysOnTop).not.toHaveBeenCalled();
+    });
+
+    it("never makes Electron hide Obsidian's Dock icon", async () => {
+        // visibleOnFullScreen without skipTransformProcessType makes Electron call app.dock.hide():
+        // Obsidian loses its Dock icon, menu bar and our Dock menu until restart.
+        const plugin = makePlugin();
+        await plugin.loadSettings();
+        plugin.settings.alwaysOnTop = true;
+        (plugin as unknown as { applyWindowSettings(): void }).applyWindowSettings();
+        for (const [, options] of mockWin.setVisibleOnAllWorkspaces.mock.calls) {
+            expect(options?.visibleOnFullScreen === true && options?.skipTransformProcessType !== true).toBe(false);
+        }
+        expect(mockWin.setVisibleOnAllWorkspaces).toHaveBeenCalled();
     });
 
     it("does NOT call setAlwaysOnTop when alwaysOnTop=false", async () => {
@@ -474,7 +486,7 @@ describe("applyWindowSettings (Electron remote)", () => {
         plugin.settings.opacity = 70;
 
         // Primary electron.remote returns null → fallback path triggered
-        remote.BrowserWindow.getFocusedWindow.mockReturnValueOnce(null);
+        remote.BrowserWindow.getFocusedWindow.mockReturnValue(null); // beforeEach restores it
         remoteBrowserWindow.getFocusedWindow.mockReturnValueOnce(mockRemoteWin);
 
         (plugin as unknown as { applyWindowSettings(): void }).applyWindowSettings();
@@ -483,7 +495,7 @@ describe("applyWindowSettings (Electron remote)", () => {
         expect(mockWin.setAlwaysOnTop).not.toHaveBeenCalled();
         // Fallback mock should have been called
         expect(mockRemoteWin.setAlwaysOnTop).toHaveBeenCalledWith(true, "floating");
-        expect(mockRemoteWin.setVisibleOnAllWorkspaces).toHaveBeenCalledWith(true, { visibleOnFullScreen: true });
+        expect(mockRemoteWin.setVisibleOnAllWorkspaces).toHaveBeenCalledWith(true);
         expect(mockRemoteWin.setOpacity).toHaveBeenCalledWith(0.7);
     });
 });
