@@ -2,11 +2,13 @@ import {
   App,
   MarkdownView,
   moment,
+  normalizePath,
   Notice,
   Plugin,
   PluginSettingTab,
   Setting,
   TFile,
+  TFolder,
   WorkspaceLeaf,
 } from "obsidian";
 
@@ -19,6 +21,7 @@ declare module "obsidian" {
 
 interface FloatingNoteSettings {
   noteFolder: string;
+  templatesFolder: string;
   noteTitleFormat: string;
   windowWidth: number;
   windowHeight: number;
@@ -83,6 +86,34 @@ export function renderTemplate(content: string, ctx: RenderContext): string {
   });
 }
 
+export type TemplateChoice =
+  | { kind: "default" }
+  | { kind: "blank" }
+  | { kind: "file"; path: string; name: string };
+
+export const DEFAULT_TEMPLATE: TemplateChoice = { kind: "default" };
+export const BLANK_TEMPLATE: TemplateChoice = { kind: "blank" };
+
+export function templateId(choice: TemplateChoice): string {
+  return choice.kind === "file" ? `file:${choice.path}` : choice.kind;
+}
+
+/** Display name; a folder template named like a built-in gets a "(template)" suffix. */
+export function templateLabel(choice: TemplateChoice, all: TemplateChoice[]): string {
+  if (choice.kind === "default") return "Default";
+  if (choice.kind === "blank") return "Blank";
+  const builtInNames = all.filter(c => c.kind !== "file").map(c => templateLabel(c, all).toLowerCase());
+  return builtInNames.includes(choice.name.toLowerCase()) ? `${choice.name} (template)` : choice.name;
+}
+
+/** Normalized vault folder path; "" means the vault root / unset. */
+function cleanFolder(path: string): string {
+  const trimmed = path.trim();
+  if (!trimmed) return "";
+  const normalized = normalizePath(trimmed);
+  return normalized === "/" ? "" : normalized;
+}
+
 const formatNow = (pattern: string) => currentMoment().format(pattern);
 
 const LEGACY_DEFAULT_SETTINGS = {
@@ -93,6 +124,7 @@ const LEGACY_DEFAULT_SETTINGS = {
 
 const DEFAULT_SETTINGS: FloatingNoteSettings = {
   noteFolder: "Quick Notes",
+  templatesFolder: "",
   noteTitleFormat: "[Quick] - YYYY-MM-DD HH[h]mm",
   windowWidth: 480,
   windowHeight: 600,
@@ -103,6 +135,8 @@ const DEFAULT_SETTINGS: FloatingNoteSettings = {
 
 export default class FloatingNotePlugin extends Plugin {
   settings: FloatingNoteSettings;
+  /** templateId of the template used most recently; persisted next to the settings. */
+  lastTemplate: string | null = null;
 
   async onload() {
     await this.loadSettings();
@@ -289,6 +323,33 @@ export default class FloatingNotePlugin extends Plugin {
     return await this.app.vault.create(path, content);
   }
 
+  /** The templates folder in use, or null when unset or equal to the notes folder. */
+  getActiveTemplatesFolder(): string | null {
+    const folder = cleanFolder(this.settings.templatesFolder);
+    if (!folder) return null;
+    if (folder.toLowerCase() === cleanFolder(this.settings.noteFolder).toLowerCase()) return null;
+    return folder;
+  }
+
+  /** Last used first, then Default, Blank, and the folder's top-level notes A–Z. */
+  listTemplates(): TemplateChoice[] {
+    const files: TemplateChoice[] = [];
+    const folderPath = this.getActiveTemplatesFolder();
+    const folder = folderPath ? this.app.vault.getAbstractFileByPath(folderPath) : null;
+    if (folder instanceof TFolder) {
+      for (const child of folder.children) {
+        if (child instanceof TFile && child.extension === "md") {
+          files.push({ kind: "file", path: child.path, name: child.basename });
+        }
+      }
+      files.sort((a, b) => templateId(a).localeCompare(templateId(b)));
+    }
+    const all = [DEFAULT_TEMPLATE, BLANK_TEMPLATE, ...files];
+    const lastIndex = all.findIndex(c => templateId(c) === this.lastTemplate);
+    if (lastIndex > 0) all.unshift(...all.splice(lastIndex, 1));
+    return all;
+  }
+
   private async ensureFolderExists(folder: string) {
     if (!folder) return;
     const existing = this.app.vault.getAbstractFileByPath(folder);
@@ -303,9 +364,10 @@ export default class FloatingNotePlugin extends Plugin {
     if (savedData && typeof savedData === "object" && !Array.isArray(savedData)) {
       // Persisted JSON is untrusted: only restore known fields of the right type.
       const data = savedData as Record<string, unknown>;
-      for (const key of ["noteFolder", "noteTitleFormat", "defaultNoteContent"] as const) {
+      for (const key of ["noteFolder", "templatesFolder", "noteTitleFormat", "defaultNoteContent"] as const) {
         if (typeof data[key] === "string") this.settings[key] = data[key];
       }
+      if (typeof data.lastTemplate === "string") this.lastTemplate = data.lastTemplate;
       if (typeof data.alwaysOnTop === "boolean") {
         this.settings.alwaysOnTop = data.alwaysOnTop;
       }
@@ -351,9 +413,14 @@ export default class FloatingNotePlugin extends Plugin {
   }
 
   async saveSettings() {
-    await this.saveData(this.settings);
+    await this.saveData({ ...this.settings, lastTemplate: this.lastTemplate });
   }
 }
+
+const TEMPLATES_FOLDER_DESC =
+  "Folder with notes to use as templates. Leave blank to always open the default template.";
+const TEMPLATES_FOLDER_CLASH =
+  "Templates folder must differ from the notes folder; it's ignored until changed.";
 
 export class FloatingNoteSettingTab extends PluginSettingTab {
   plugin: FloatingNotePlugin;
@@ -375,6 +442,11 @@ export class FloatingNoteSettingTab extends PluginSettingTab {
             name: "Notes folder",
             desc: "Folder where quick notes are saved. Leave blank for vault root.",
             control: { type: "text" as const, key: "noteFolder", placeholder: "Quick notes" },
+          },
+          {
+            name: "Templates folder",
+            desc: TEMPLATES_FOLDER_DESC,
+            control: { type: "text" as const, key: "templatesFolder", placeholder: "Templates/Floating" },
           },
           {
             name: "New note title format",
@@ -415,6 +487,13 @@ export class FloatingNoteSettingTab extends PluginSettingTab {
     ];
   }
 
+  private templatesFolderDesc(): string {
+    const { settings } = this.plugin;
+    const clashes = cleanFolder(settings.templatesFolder) !== "" &&
+      this.plugin.getActiveTemplatesFolder() === null;
+    return clashes ? `${TEMPLATES_FOLDER_DESC} ${TEMPLATES_FOLDER_CLASH}` : TEMPLATES_FOLDER_DESC;
+  }
+
   display(): void {
     const { containerEl } = this;
     containerEl.empty();
@@ -432,6 +511,20 @@ export class FloatingNoteSettingTab extends PluginSettingTab {
           .setValue(this.plugin.settings.noteFolder)
           .onChange(async (value) => {
             this.plugin.settings.noteFolder = value;
+            await this.plugin.saveSettings();
+          })
+      );
+
+    const templatesSetting = new Setting(containerEl)
+      .setName("Templates folder")
+      .setDesc(this.templatesFolderDesc())
+      .addText((text) =>
+        text
+          .setPlaceholder("Templates/Floating")
+          .setValue(this.plugin.settings.templatesFolder)
+          .onChange(async (value) => {
+            this.plugin.settings.templatesFolder = value;
+            templatesSetting.setDesc(this.templatesFolderDesc());
             await this.plugin.saveSettings();
           })
       );

@@ -5,13 +5,13 @@
  * run in plain Node without any browser or Obsidian runtime.
  */
 
-import { App, TFile } from "obsidian";
+import { App, TFile, TFolder } from "obsidian";
 import { remote, mockWin } from "../__mocks__/electron";
 import { BrowserWindow as remoteBrowserWindow, mockRemoteWin } from "../__mocks__/electronRemote";
 
 // We import the plugin class *after* jest module mocks are in place.
 // ts-jest will pick up jest.config.js moduleNameMapper automatically.
-import FloatingNotePlugin, { FloatingNoteSettingTab, renderTemplate } from "../main.ts";
+import FloatingNotePlugin, { FloatingNoteSettingTab, renderTemplate, templateId, templateLabel } from "../main.ts";
 import { moment } from "obsidian";
 
 // ── Helpers ────────────────────────────────────────────────────────────────
@@ -19,6 +19,8 @@ import { moment } from "obsidian";
 /** Construct a TFile with a path without fighting obsidian's zero-arg type declaration. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const mkTFile = (path: string): TFile => new (TFile as any)(path);
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const mkTFolder = (path: string, children: Array<TFile | TFolder> = []): TFolder => new (TFolder as any)(path, children);
 
 /** Create a plugin instance wired to a fresh mocked App */
 function makePlugin(): FloatingNotePlugin {
@@ -552,5 +554,118 @@ describe("renderTemplate", () => {
         expect(d1).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/);
         expect(d2).toBe(d1);
         expect(title).toBe(path.replace(/\.md$/, ""));
+    });
+});
+
+// ── Templates folder & listing ────────────────────────────────────────────
+
+/** Make the vault report a folder at `path` with the given child file paths (".../" suffix = subfolder). */
+function seedFolder(plugin: FloatingNotePlugin, path: string, childPaths: string[]) {
+    const children = childPaths.map(c => c.endsWith("/") ? mkTFolder(c.slice(0, -1)) : mkTFile(c));
+    const folder = mkTFolder(path, children);
+    (plugin.app.vault.getAbstractFileByPath as jest.Mock).mockImplementation((p: string) =>
+        p === path ? folder : children.find(c => c.path === p) ?? null);
+    return folder;
+}
+const ids = (plugin: FloatingNotePlugin) => plugin.listTemplates().map(templateId);
+
+describe("templates folder", () => {
+    beforeEach(() => jest.clearAllMocks());
+
+    it("normalizes the templates folder path", async () => {
+        const plugin = makePlugin();
+        await plugin.loadSettings();
+        plugin.settings.templatesFolder = "/Templates/";
+        expect(plugin.getActiveTemplatesFolder()).toBe("Templates");
+    });
+
+    it("treats an empty templates folder setting as unset", async () => {
+        const plugin = makePlugin();
+        await plugin.loadSettings();
+        plugin.settings.templatesFolder = "  ";
+        expect(plugin.getActiveTemplatesFolder()).toBeNull();
+    });
+
+    it.each([["Quick Notes", "Quick Notes"], ["quick notes/", "Quick Notes"]])(
+        "treats a templates folder equal to the notes folder as unset (%s vs %s)", async (tpl, notes) => {
+            const plugin = makePlugin();
+            await plugin.loadSettings();
+            plugin.settings.templatesFolder = tpl;
+            plugin.settings.noteFolder = notes;
+            expect(plugin.getActiveTemplatesFolder()).toBeNull();
+        });
+
+    it("lists built-ins then folder templates alphabetically", async () => {
+        const plugin = makePlugin();
+        await plugin.loadSettings();
+        plugin.settings.templatesFolder = "Templates";
+        seedFolder(plugin, "Templates", ["Templates/Todo.md", "Templates/Meeting.md"]);
+        expect(ids(plugin)).toEqual(["default", "blank", "file:Templates/Meeting.md", "file:Templates/Todo.md"]);
+    });
+
+    it("puts the last used template first", async () => {
+        const plugin = makePlugin();
+        await plugin.loadSettings();
+        plugin.settings.templatesFolder = "Templates";
+        seedFolder(plugin, "Templates", ["Templates/Todo.md", "Templates/Meeting.md"]);
+        plugin.lastTemplate = "file:Templates/Todo.md";
+        expect(ids(plugin)).toEqual(["file:Templates/Todo.md", "default", "blank", "file:Templates/Meeting.md"]);
+    });
+
+    it("ignores a last-used template that no longer exists", async () => {
+        const plugin = makePlugin();
+        await plugin.loadSettings();
+        plugin.settings.templatesFolder = "Templates";
+        seedFolder(plugin, "Templates", ["Templates/Meeting.md"]);
+        plugin.lastTemplate = "file:Templates/Gone.md";
+        expect(ids(plugin)).toEqual(["default", "blank", "file:Templates/Meeting.md"]);
+    });
+
+    it("ignores subfolders and non-markdown files", async () => {
+        const plugin = makePlugin();
+        await plugin.loadSettings();
+        plugin.settings.templatesFolder = "Templates";
+        seedFolder(plugin, "Templates", ["Templates/Old/", "Templates/pic.png", "Templates/Board.canvas", "Templates/Meeting.md"]);
+        expect(ids(plugin)).toEqual(["default", "blank", "file:Templates/Meeting.md"]);
+    });
+
+    it("lists only built-ins when the folder is missing", async () => {
+        const plugin = makePlugin();
+        await plugin.loadSettings();
+        plugin.settings.templatesFolder = "Templates";
+        (plugin.app.vault.getAbstractFileByPath as jest.Mock).mockReturnValue(null);
+        expect(ids(plugin)).toEqual(["default", "blank"]);
+    });
+
+    it("labels a folder template that clashes with a built-in", async () => {
+        const plugin = makePlugin();
+        await plugin.loadSettings();
+        plugin.settings.templatesFolder = "Templates";
+        seedFolder(plugin, "Templates", ["Templates/Blank.md"]);
+        const all = plugin.listTemplates();
+        expect(all.map(c => templateLabel(c, all))).toEqual(["Default", "Blank", "Blank (template)"]);
+    });
+
+    it("validates and restores templatesFolder and lastTemplate", async () => {
+        const bad = makePlugin();
+        (bad as unknown as { _setSavedData: (d: object) => void })._setSavedData({ templatesFolder: 5, lastTemplate: {} });
+        await bad.loadSettings();
+        expect(bad.settings.templatesFolder).toBe("");
+        expect(bad.lastTemplate).toBeNull();
+
+        const good = makePlugin();
+        (good as unknown as { _setSavedData: (d: object) => void })._setSavedData({ templatesFolder: "Templates", lastTemplate: "blank" });
+        await good.loadSettings();
+        expect(good.settings.templatesFolder).toBe("Templates");
+        expect(good.lastTemplate).toBe("blank");
+    });
+
+    it("saves lastTemplate alongside the settings", async () => {
+        const plugin = makePlugin();
+        await plugin.loadSettings();
+        plugin.lastTemplate = "blank";
+        const save = jest.spyOn(plugin, "saveData");
+        await plugin.saveSettings();
+        expect(save).toHaveBeenCalledWith(expect.objectContaining({ lastTemplate: "blank", noteFolder: "Quick Notes" }));
     });
 });

@@ -24,9 +24,13 @@ var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: tru
 // main.ts
 var main_exports = {};
 __export(main_exports, {
+  BLANK_TEMPLATE: () => BLANK_TEMPLATE,
+  DEFAULT_TEMPLATE: () => DEFAULT_TEMPLATE,
   FloatingNoteSettingTab: () => FloatingNoteSettingTab,
   default: () => FloatingNotePlugin,
-  renderTemplate: () => renderTemplate
+  renderTemplate: () => renderTemplate,
+  templateId: () => templateId,
+  templateLabel: () => templateLabel
 });
 module.exports = __toCommonJS(main_exports);
 var import_obsidian = require("obsidian");
@@ -41,6 +45,26 @@ function renderTemplate(content, ctx) {
     return ctx.format((custom == null ? void 0 : custom.trim()) || fallback);
   });
 }
+var DEFAULT_TEMPLATE = { kind: "default" };
+var BLANK_TEMPLATE = { kind: "blank" };
+function templateId(choice) {
+  return choice.kind === "file" ? `file:${choice.path}` : choice.kind;
+}
+function templateLabel(choice, all) {
+  if (choice.kind === "default")
+    return "Default";
+  if (choice.kind === "blank")
+    return "Blank";
+  const builtInNames = all.filter((c) => c.kind !== "file").map((c) => templateLabel(c, all).toLowerCase());
+  return builtInNames.includes(choice.name.toLowerCase()) ? `${choice.name} (template)` : choice.name;
+}
+function cleanFolder(path) {
+  const trimmed = path.trim();
+  if (!trimmed)
+    return "";
+  const normalized = (0, import_obsidian.normalizePath)(trimmed);
+  return normalized === "/" ? "" : normalized;
+}
 var formatNow = (pattern) => currentMoment().format(pattern);
 var LEGACY_DEFAULT_SETTINGS = {
   noteFolder: "Call Notes",
@@ -49,6 +73,7 @@ var LEGACY_DEFAULT_SETTINGS = {
 };
 var DEFAULT_SETTINGS = {
   noteFolder: "Quick Notes",
+  templatesFolder: "",
   noteTitleFormat: "[Quick] - YYYY-MM-DD HH[h]mm",
   windowWidth: 480,
   windowHeight: 600,
@@ -57,6 +82,11 @@ var DEFAULT_SETTINGS = {
   opacity: 100
 };
 var FloatingNotePlugin = class extends import_obsidian.Plugin {
+  constructor() {
+    super(...arguments);
+    /** templateId of the template used most recently; persisted next to the settings. */
+    this.lastTemplate = null;
+  }
   async onload() {
     await this.loadSettings();
     this.addCommand({
@@ -202,6 +232,34 @@ var FloatingNotePlugin = class extends import_obsidian.Plugin {
     await this.ensureFolderExists(folder);
     return await this.app.vault.create(path, content);
   }
+  /** The templates folder in use, or null when unset or equal to the notes folder. */
+  getActiveTemplatesFolder() {
+    const folder = cleanFolder(this.settings.templatesFolder);
+    if (!folder)
+      return null;
+    if (folder.toLowerCase() === cleanFolder(this.settings.noteFolder).toLowerCase())
+      return null;
+    return folder;
+  }
+  /** Last used first, then Default, Blank, and the folder's top-level notes A–Z. */
+  listTemplates() {
+    const files = [];
+    const folderPath = this.getActiveTemplatesFolder();
+    const folder = folderPath ? this.app.vault.getAbstractFileByPath(folderPath) : null;
+    if (folder instanceof import_obsidian.TFolder) {
+      for (const child of folder.children) {
+        if (child instanceof import_obsidian.TFile && child.extension === "md") {
+          files.push({ kind: "file", path: child.path, name: child.basename });
+        }
+      }
+      files.sort((a, b) => templateId(a).localeCompare(templateId(b)));
+    }
+    const all = [DEFAULT_TEMPLATE, BLANK_TEMPLATE, ...files];
+    const lastIndex = all.findIndex((c) => templateId(c) === this.lastTemplate);
+    if (lastIndex > 0)
+      all.unshift(...all.splice(lastIndex, 1));
+    return all;
+  }
   async ensureFolderExists(folder) {
     if (!folder)
       return;
@@ -215,10 +273,12 @@ var FloatingNotePlugin = class extends import_obsidian.Plugin {
     this.settings = { ...DEFAULT_SETTINGS };
     if (savedData && typeof savedData === "object" && !Array.isArray(savedData)) {
       const data = savedData;
-      for (const key of ["noteFolder", "noteTitleFormat", "defaultNoteContent"]) {
+      for (const key of ["noteFolder", "templatesFolder", "noteTitleFormat", "defaultNoteContent"]) {
         if (typeof data[key] === "string")
           this.settings[key] = data[key];
       }
+      if (typeof data.lastTemplate === "string")
+        this.lastTemplate = data.lastTemplate;
       if (typeof data.alwaysOnTop === "boolean") {
         this.settings.alwaysOnTop = data.alwaysOnTop;
       }
@@ -259,9 +319,11 @@ var FloatingNotePlugin = class extends import_obsidian.Plugin {
     }
   }
   async saveSettings() {
-    await this.saveData(this.settings);
+    await this.saveData({ ...this.settings, lastTemplate: this.lastTemplate });
   }
 };
+var TEMPLATES_FOLDER_DESC = "Folder with notes to use as templates. Leave blank to always open the default template.";
+var TEMPLATES_FOLDER_CLASH = "Templates folder must differ from the notes folder; it's ignored until changed.";
 var FloatingNoteSettingTab = class extends import_obsidian.PluginSettingTab {
   constructor(app, plugin) {
     super(app, plugin);
@@ -279,6 +341,11 @@ var FloatingNoteSettingTab = class extends import_obsidian.PluginSettingTab {
             name: "Notes folder",
             desc: "Folder where quick notes are saved. Leave blank for vault root.",
             control: { type: "text", key: "noteFolder", placeholder: "Quick notes" }
+          },
+          {
+            name: "Templates folder",
+            desc: TEMPLATES_FOLDER_DESC,
+            control: { type: "text", key: "templatesFolder", placeholder: "Templates/Floating" }
           },
           {
             name: "New note title format",
@@ -318,6 +385,11 @@ var FloatingNoteSettingTab = class extends import_obsidian.PluginSettingTab {
       }
     ];
   }
+  templatesFolderDesc() {
+    const { settings } = this.plugin;
+    const clashes = cleanFolder(settings.templatesFolder) !== "" && this.plugin.getActiveTemplatesFolder() === null;
+    return clashes ? `${TEMPLATES_FOLDER_DESC} ${TEMPLATES_FOLDER_CLASH}` : TEMPLATES_FOLDER_DESC;
+  }
   display() {
     const { containerEl } = this;
     containerEl.empty();
@@ -325,6 +397,13 @@ var FloatingNoteSettingTab = class extends import_obsidian.PluginSettingTab {
     new import_obsidian.Setting(containerEl).setName("Notes folder").setDesc("Folder where quick notes are saved. Leave blank for vault root.").addText(
       (text) => text.setPlaceholder("Quick notes").setValue(this.plugin.settings.noteFolder).onChange(async (value) => {
         this.plugin.settings.noteFolder = value;
+        await this.plugin.saveSettings();
+      })
+    );
+    const templatesSetting = new import_obsidian.Setting(containerEl).setName("Templates folder").setDesc(this.templatesFolderDesc()).addText(
+      (text) => text.setPlaceholder("Templates/Floating").setValue(this.plugin.settings.templatesFolder).onChange(async (value) => {
+        this.plugin.settings.templatesFolder = value;
+        templatesSetting.setDesc(this.templatesFolderDesc());
         await this.plugin.saveSettings();
       })
     );

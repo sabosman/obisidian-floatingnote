@@ -13,10 +13,33 @@ export const moment = require("moment");
 export class TFile {
     path: string;
     name: string;
+    basename: string;
+    extension: string;
     constructor(path: string) {
         this.path = path;
         this.name = path.split("/").pop() ?? path;
+        const dot = this.name.lastIndexOf(".");
+        this.basename = dot > 0 ? this.name.slice(0, dot) : this.name;
+        this.extension = dot > 0 ? this.name.slice(dot + 1) : "";
     }
+}
+
+// ── TFolder ───────────────────────────────────────────────────────────────
+export class TFolder {
+    path: string;
+    name: string;
+    children: Array<TFile | TFolder>;
+    constructor(path: string, children: Array<TFile | TFolder> = []) {
+        this.path = path;
+        this.name = path.split("/").pop() ?? path;
+        this.children = children;
+    }
+}
+
+// ── normalizePath (same rules as Obsidian's) ──────────────────────────────
+export function normalizePath(path: string): string {
+    const cleaned = path.replace(/[\\/]+/g, "/").replace(/^\/+|\/+$/g, "");
+    return cleaned === "" ? "/" : cleaned;
 }
 
 // ── Notice ────────────────────────────────────────────────────────────────
@@ -60,6 +83,7 @@ export class App {
         getAbstractFileByPath: jest.fn().mockReturnValue(null),
         create: jest.fn(),
         createFolder: jest.fn().mockResolvedValue(undefined),
+        read: jest.fn().mockResolvedValue(""),
     };
 }
 
