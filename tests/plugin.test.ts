@@ -1162,7 +1162,7 @@ describe("app-icon menu", () => {
     const lastTemplate = () => buildFromTemplate.mock.calls.at(-1)?.[0] as Array<{ label: string; click: () => void }>;
 
     it("encodes vault and template names in task links", () => {
-        expect(menuLink("My Vault", "file:Q&A #1")).toBe("obsidian://floating-quick-note?vault=My%20Vault&template=Q%26A%20%231");
+        expect(menuLink("My Vault", "file:Q&A #1")).toBe("obsidian://floating-quick-note?vault=My%20Vault&template=Q%26A%20%231&file");
         expect(menuLink("My Vault", "default")).toBe("obsidian://floating-quick-note?vault=My%20Vault&template=default");
         expect(menuLink("My Vault", "today")).toBe("obsidian://floating-quick-note?vault=My%20Vault&today");
     });
@@ -1294,5 +1294,42 @@ describe("settings tab", () => {
     it("display() renders the menu toggles without throwing", async () => {
         const { tab } = await setup(["Templates/Meeting.md"]);
         expect(() => tab.display()).not.toThrow();
+    });
+});
+
+// ── Final review fixes (app-icon menu) ────────────────────────────────────
+
+describe("app-icon menu review fixes", () => {
+    const platform = Platform as { isMacOS: boolean; isWin: boolean };
+    beforeEach(() => jest.clearAllMocks());
+    afterEach(() => { platform.isMacOS = false; platform.isWin = false; });
+
+    it("a Windows entry for a folder template named Default opens that template, not the built-in", async () => {
+        const plugin = makePlugin();
+        await plugin.loadSettings();
+        plugin.settings.templatesFolder = "Templates";
+        seedFolder(plugin, "Templates", ["Templates/Default.md"]);
+        const link = menuLink("My Vault", "file:Default");
+        const params = Object.fromEntries(new URL(link).searchParams.entries());
+        const open = jest.spyOn(plugin, "openNoteFromTemplate").mockResolvedValue(undefined);
+        plugin.handleLink({ action: "floating-quick-note", ...params });
+        expect(open).toHaveBeenCalledWith({ kind: "file", path: "Templates/Default.md", name: "Default" });
+        plugin.handleLink({ action: "floating-quick-note", template: "Default" }); // hand-typed: built-in
+        expect(open).toHaveBeenLastCalledWith(DEFAULT_TEMPLATE);
+    });
+
+    it("the focused vault takes the menu back, and closing a window clears it", async () => {
+        platform.isMacOS = true;
+        const plugin = makePlugin();
+        await plugin.onload();
+        const events = (plugin.registerDomEvent as jest.Mock).mock.calls;
+        const handler = (name: string) => events.find(c => c[0] === window && c[1] === name)?.[2];
+        const setMenu = (remote.app as { dock: { setMenu: jest.Mock } }).dock.setMenu;
+        setMenu.mockClear();
+        handler("focus")();
+        expect(setMenu).toHaveBeenCalledTimes(1);
+        expect(remote.Menu.buildFromTemplate).toHaveBeenLastCalledWith(expect.arrayContaining([expect.objectContaining({ label: "New Default note" })]));
+        handler("beforeunload")();
+        expect(remote.Menu.buildFromTemplate).toHaveBeenLastCalledWith([]);
     });
 });

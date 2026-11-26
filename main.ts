@@ -148,8 +148,11 @@ function cleanFolder(path: string): string {
 export function menuLink(vault: string, key: string): string {
   const base = `obsidian://floating-quick-note?vault=${encodeURIComponent(vault)}`;
   if (key === "today") return `${base}&today`;
-  const template = key.startsWith("file:") ? key.slice("file:".length) : key;
-  return `${base}&template=${encodeURIComponent(template)}`;
+  if (key.startsWith("file:")) {
+    // `file` marks a folder template, so one named "Default" or "Blank" isn't mistaken for a built-in.
+    return `${base}&template=${encodeURIComponent(key.slice("file:".length))}&file`;
+  }
+  return `${base}&template=${encodeURIComponent(key)}`;
 }
 
 /** Short, stable base-36 hash, used to tell apart templates whose names slug the same. */
@@ -227,6 +230,11 @@ export default class FloatingNotePlugin extends Plugin {
 
     // obsidian://floating-quick-note?template=<name> | ?today — for the taskbar menu and automation tools
     this.registerObsidianProtocolHandler("floating-quick-note", params => this.handleLink(params));
+
+    // The menu is app-wide but each vault sets its own: the focused vault takes it back,
+    // and a closing window clears it (plugins aren't always unloaded on quit).
+    this.registerDomEvent(window, "focus", () => this.applyAppMenu());
+    this.registerDomEvent(window, "beforeunload", () => this.clearAppMenu());
 
     // Ribbon icon for quick access
     this.addRibbonIcon("pin", "Open new floating quick note", () => {
@@ -375,9 +383,10 @@ export default class FloatingNotePlugin extends Plugin {
       return;
     }
     const lower = wanted.toLowerCase();
+    const fileOnly = "file" in params;
     const choice =
-      lower === "default" ? DEFAULT_TEMPLATE :
-      lower === "blank" ? BLANK_TEMPLATE :
+      !fileOnly && lower === "default" ? DEFAULT_TEMPLATE :
+      !fileOnly && lower === "blank" ? BLANK_TEMPLATE :
       this.listTemplates().find(c => c.kind === "file" && c.name.toLowerCase() === lower);
     if (!choice) {
       new Notice(`Template "${wanted}" not found.`);

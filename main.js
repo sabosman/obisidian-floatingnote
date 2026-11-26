@@ -72,8 +72,10 @@ function menuLink(vault, key) {
   const base = `obsidian://floating-quick-note?vault=${encodeURIComponent(vault)}`;
   if (key === "today")
     return `${base}&today`;
-  const template = key.startsWith("file:") ? key.slice("file:".length) : key;
-  return `${base}&template=${encodeURIComponent(template)}`;
+  if (key.startsWith("file:")) {
+    return `${base}&template=${encodeURIComponent(key.slice("file:".length))}&file`;
+  }
+  return `${base}&template=${encodeURIComponent(key)}`;
 }
 function shortHash(text) {
   let hash = 5381;
@@ -142,6 +144,8 @@ var FloatingNotePlugin = class extends import_obsidian.Plugin {
     this.registerEvent(this.app.vault.on("delete", (file) => refreshIfTemplate(file.path)));
     this.registerEvent(this.app.vault.on("rename", (file, oldPath) => refreshIfTemplate(file.path, oldPath)));
     this.registerObsidianProtocolHandler("floating-quick-note", (params) => this.handleLink(params));
+    this.registerDomEvent(window, "focus", () => this.applyAppMenu());
+    this.registerDomEvent(window, "beforeunload", () => this.clearAppMenu());
     this.addRibbonIcon("pin", "Open new floating quick note", () => {
       this.startNewNote();
     });
@@ -287,7 +291,8 @@ var FloatingNotePlugin = class extends import_obsidian.Plugin {
       return;
     }
     const lower = wanted.toLowerCase();
-    const choice = lower === "default" ? DEFAULT_TEMPLATE : lower === "blank" ? BLANK_TEMPLATE : this.listTemplates().find((c) => c.kind === "file" && c.name.toLowerCase() === lower);
+    const fileOnly = "file" in params;
+    const choice = !fileOnly && lower === "default" ? DEFAULT_TEMPLATE : !fileOnly && lower === "blank" ? BLANK_TEMPLATE : this.listTemplates().find((c) => c.kind === "file" && c.name.toLowerCase() === lower);
     if (!choice) {
       new import_obsidian.Notice(`Template "${wanted}" not found.`);
       return;
