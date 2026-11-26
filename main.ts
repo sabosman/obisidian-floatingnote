@@ -1,5 +1,6 @@
 import {
   App,
+  FuzzySuggestModal,
   MarkdownView,
   moment,
   normalizePath,
@@ -145,7 +146,7 @@ export default class FloatingNotePlugin extends Plugin {
     this.addCommand({
       id: "open-new-note",
       name: "Open new note",
-      callback: () => this.openFloatingNote(true),
+      callback: () => this.startNewNote(),
     });
 
     // Command: Open today's quick note in a floating window (reuse same file)
@@ -157,11 +158,24 @@ export default class FloatingNotePlugin extends Plugin {
 
     // Ribbon icon for quick access
     this.addRibbonIcon("pin", "Open new floating quick note", () => {
-      void this.openFloatingNote(true);
+      this.startNewNote();
     });
 
     // Settings tab
     this.addSettingTab(new FloatingNoteSettingTab(this.app, this));
+  }
+
+  /** Ribbon / "Open new note": a Default note straight away, or the template list once a folder is set. */
+  startNewNote() {
+    const folder = this.getActiveTemplatesFolder();
+    if (!folder) {
+      void this.openNoteFromTemplate(DEFAULT_TEMPLATE);
+      return;
+    }
+    if (!(this.app.vault.getAbstractFileByPath(folder) instanceof TFolder)) {
+      new Notice(`Templates folder "${folder}" not found.`);
+    }
+    new TemplatePickerModal(this.app, this).open();
   }
 
   /** true → a new Default note; false → today's quick note (reused all day). */
@@ -451,6 +465,30 @@ export default class FloatingNotePlugin extends Plugin {
 
   async saveSettings() {
     await this.saveData({ ...this.settings, lastTemplate: this.lastTemplate });
+  }
+}
+
+export class TemplatePickerModal extends FuzzySuggestModal<TemplateChoice> {
+  private readonly plugin: FloatingNotePlugin;
+  private readonly choices: TemplateChoice[];
+
+  constructor(app: App, plugin: FloatingNotePlugin) {
+    super(app);
+    this.plugin = plugin;
+    this.choices = plugin.listTemplates();
+    this.setPlaceholder("Choose a template…");
+  }
+
+  getItems(): TemplateChoice[] {
+    return this.choices;
+  }
+
+  getItemText(item: TemplateChoice): string {
+    return templateLabel(item, this.choices);
+  }
+
+  onChooseItem(item: TemplateChoice): void {
+    void this.plugin.openNoteFromTemplate(item);
   }
 }
 

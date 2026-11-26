@@ -27,6 +27,7 @@ __export(main_exports, {
   BLANK_TEMPLATE: () => BLANK_TEMPLATE,
   DEFAULT_TEMPLATE: () => DEFAULT_TEMPLATE,
   FloatingNoteSettingTab: () => FloatingNoteSettingTab,
+  TemplatePickerModal: () => TemplatePickerModal,
   default: () => FloatingNotePlugin,
   renderTemplate: () => renderTemplate,
   templateId: () => templateId,
@@ -92,7 +93,7 @@ var FloatingNotePlugin = class extends import_obsidian.Plugin {
     this.addCommand({
       id: "open-new-note",
       name: "Open new note",
-      callback: () => this.openFloatingNote(true)
+      callback: () => this.startNewNote()
     });
     this.addCommand({
       id: "open-todays-note",
@@ -100,9 +101,21 @@ var FloatingNotePlugin = class extends import_obsidian.Plugin {
       callback: () => this.openFloatingNote(false)
     });
     this.addRibbonIcon("pin", "Open new floating quick note", () => {
-      void this.openFloatingNote(true);
+      this.startNewNote();
     });
     this.addSettingTab(new FloatingNoteSettingTab(this.app, this));
+  }
+  /** Ribbon / "Open new note": a Default note straight away, or the template list once a folder is set. */
+  startNewNote() {
+    const folder = this.getActiveTemplatesFolder();
+    if (!folder) {
+      void this.openNoteFromTemplate(DEFAULT_TEMPLATE);
+      return;
+    }
+    if (!(this.app.vault.getAbstractFileByPath(folder) instanceof import_obsidian.TFolder)) {
+      new import_obsidian.Notice(`Templates folder "${folder}" not found.`);
+    }
+    new TemplatePickerModal(this.app, this).open();
   }
   /** true → a new Default note; false → today's quick note (reused all day). */
   async openFloatingNote(createNew) {
@@ -360,6 +373,23 @@ var FloatingNotePlugin = class extends import_obsidian.Plugin {
   }
   async saveSettings() {
     await this.saveData({ ...this.settings, lastTemplate: this.lastTemplate });
+  }
+};
+var TemplatePickerModal = class extends import_obsidian.FuzzySuggestModal {
+  constructor(app, plugin) {
+    super(app);
+    this.plugin = plugin;
+    this.choices = plugin.listTemplates();
+    this.setPlaceholder("Choose a template\u2026");
+  }
+  getItems() {
+    return this.choices;
+  }
+  getItemText(item) {
+    return templateLabel(item, this.choices);
+  }
+  onChooseItem(item) {
+    void this.plugin.openNoteFromTemplate(item);
   }
 };
 var TEMPLATES_FOLDER_DESC = "Folder with notes to use as templates. Leave blank to always open the default template.";

@@ -44,9 +44,12 @@ export function normalizePath(path: string): string {
 
 // ── Notice ────────────────────────────────────────────────────────────────
 export class Notice {
+    /** Every message shown, oldest first, so tests can assert on user-facing text. */
+    static messages: string[] = [];
     message: string;
     constructor(message: string, _timeout?: number) {
         this.message = message;
+        Notice.messages.push(message);
     }
 }
 
@@ -117,6 +120,26 @@ export class Plugin extends EventEmitter {
     addCommand = jest.fn();
     addRibbonIcon = jest.fn();
     addSettingTab = jest.fn();
+}
+
+// ── FuzzySuggestModal stub ────────────────────────────────────────────────
+export class FuzzySuggestModal<T> {
+    /** Every modal constructed, newest last, so tests can reach the one the plugin opened. */
+    static instances: FuzzySuggestModal<unknown>[] = [];
+    app: App;
+    placeholder = "";
+    open = jest.fn();
+    close = jest.fn();
+    constructor(app: App) {
+        this.app = app;
+        FuzzySuggestModal.instances.push(this as FuzzySuggestModal<unknown>);
+    }
+    setPlaceholder(text: string) {
+        this.placeholder = text;
+    }
+    getItems(): T[] { return []; }
+    getItemText(_item: T): string { void _item; return ""; }
+    onChooseItem(_item: T, _evt: unknown): void { void _item; void _evt; }
 }
 
 // ── PluginSettingTab stub ─────────────────────────────────────────────────

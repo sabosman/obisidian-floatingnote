@@ -5,13 +5,13 @@
  * run in plain Node without any browser or Obsidian runtime.
  */
 
-import { App, TFile, TFolder } from "obsidian";
+import { App, FuzzySuggestModal, Notice, TFile, TFolder } from "obsidian";
 import { remote, mockWin } from "../__mocks__/electron";
 import { BrowserWindow as remoteBrowserWindow, mockRemoteWin } from "../__mocks__/electronRemote";
 
 // We import the plugin class *after* jest module mocks are in place.
 // ts-jest will pick up jest.config.js moduleNameMapper automatically.
-import FloatingNotePlugin, { FloatingNoteSettingTab, renderTemplate, templateId, templateLabel, BLANK_TEMPLATE, type TemplateChoice } from "../main.ts";
+import FloatingNotePlugin, { FloatingNoteSettingTab, renderTemplate, templateId, templateLabel, BLANK_TEMPLATE, DEFAULT_TEMPLATE, TemplatePickerModal, type TemplateChoice } from "../main.ts";
 import { moment } from "obsidian";
 
 // ── Helpers ────────────────────────────────────────────────────────────────
@@ -725,5 +725,70 @@ describe("openNoteFromTemplate", () => {
         await plugin.openNoteFromTemplate(meeting);
         expect(plugin.lastTemplate).toBe("file:Templates/Meeting.md");
         expect(save).toHaveBeenCalledWith(expect.objectContaining({ lastTemplate: "file:Templates/Meeting.md" }));
+    });
+});
+
+// ── Template picker ───────────────────────────────────────────────────────
+
+type MockModal = TemplatePickerModal & { open: jest.Mock; placeholder: string };
+const modals = () => (FuzzySuggestModal as unknown as { instances: MockModal[] }).instances;
+
+describe("startNewNote and the template picker", () => {
+    beforeEach(() => {
+        jest.clearAllMocks();
+        modals().length = 0;
+    });
+
+    async function setup(templatesFolder: string) {
+        const plugin = makePlugin();
+        await plugin.loadSettings();
+        plugin.settings.templatesFolder = templatesFolder;
+        const open = jest.spyOn(plugin, "openNoteFromTemplate").mockResolvedValue(undefined);
+        return { plugin, open };
+    }
+
+    it("opens a Default note directly when no templates folder is set", async () => {
+        const { plugin, open } = await setup("");
+        plugin.startNewNote();
+        expect(open).toHaveBeenCalledWith(DEFAULT_TEMPLATE);
+        expect(modals()).toHaveLength(0);
+    });
+
+    it("opens the list when a templates folder is set", async () => {
+        const { plugin, open } = await setup("Templates");
+        seedFolder(plugin, "Templates", ["Templates/Meeting.md"]);
+        plugin.startNewNote();
+        expect(open).not.toHaveBeenCalled();
+        const modal = modals()[0];
+        expect(modal).toBeInstanceOf(TemplatePickerModal);
+        expect(modal.open).toHaveBeenCalled();
+        expect(modal.placeholder).toBe("Choose a template…");
+        const items = modal.getItems();
+        expect(items).toEqual(plugin.listTemplates());
+        expect(items.map(i => modal.getItemText(i))).toEqual(["Default", "Blank", "Meeting"]);
+        modal.onChooseItem(items[2]);
+        expect(open).toHaveBeenCalledWith(items[2]);
+    });
+
+    it("shows a notice when the folder is missing", async () => {
+        const { plugin } = await setup("Templates");
+        (plugin.app.vault.getAbstractFileByPath as jest.Mock).mockReturnValue(null);
+        const notices = (Notice as unknown as { messages: string[] }).messages;
+        notices.length = 0;
+        plugin.startNewNote();
+        expect(notices).toContain('Templates folder "Templates" not found.');
+        const modal = modals()[0];
+        expect(modal.getItems().map(templateId)).toEqual(["default", "blank"]);
+    });
+
+    it("ribbon and 'Open new note' both call startNewNote", async () => {
+        const plugin = makePlugin();
+        const start = jest.spyOn(plugin, "startNewNote").mockImplementation(() => undefined);
+        await plugin.onload();
+        const ribbonCb = (plugin.addRibbonIcon as jest.Mock).mock.calls[0][2];
+        ribbonCb();
+        const cmd = (plugin.addCommand as jest.Mock).mock.calls.map(c => c[0]).find(c => c.id === "open-new-note");
+        cmd.callback();
+        expect(start).toHaveBeenCalledTimes(2);
     });
 });
