@@ -164,16 +164,37 @@ export default class FloatingNotePlugin extends Plugin {
     this.addSettingTab(new FloatingNoteSettingTab(this.app, this));
   }
 
+  /** true → a new Default note; false → today's quick note (reused all day). */
   async openFloatingNote(createNew: boolean) {
-    const file = createNew
-      ? await this.createNewQuickNote()
-      : await this.getOrCreateTodaysQuickNote();
-
+    if (createNew) {
+      await this.openNoteFromTemplate(DEFAULT_TEMPLATE);
+      return;
+    }
+    const file = await this.getOrCreateTodaysQuickNote();
     if (!file) {
       new Notice("Failed to create or find a quick note.");
       return;
     }
+    await this.openFileInPopout(file);
+  }
 
+  /** Create a note from `choice`, remember it as last used, and float it. */
+  async openNoteFromTemplate(choice: TemplateChoice) {
+    if (choice.kind === "file" && !(this.app.vault.getAbstractFileByPath(choice.path) instanceof TFile)) {
+      new Notice(`Template "${choice.name}" no longer exists.`);
+      return;
+    }
+    const file = await this.createNoteFromTemplate(choice);
+    if (!file) {
+      new Notice("Failed to create or find a quick note.");
+      return;
+    }
+    this.lastTemplate = templateId(choice);
+    await this.saveSettings();
+    await this.openFileInPopout(file);
+  }
+
+  private async openFileInPopout(file: TFile) {
     // Open a new popout (detached) window
     const leaf = this.app.workspace.openPopoutLeaf({
       size: {
@@ -274,9 +295,25 @@ export default class FloatingNotePlugin extends Plugin {
     }
   }
 
-  private async createNewQuickNote(): Promise<TFile | null> {
+  private createNewQuickNote(): Promise<TFile | null> {
+    return this.createNoteFromTemplate(DEFAULT_TEMPLATE);
+  }
+
+  private async createNoteFromTemplate(choice: TemplateChoice): Promise<TFile | null> {
     const folder = this.settings.noteFolder;
-    const title = currentMoment().format(this.settings.noteTitleFormat);
+    let title: string;
+    let body: string;
+    let dateFormat = "YYYY-MM-DD";
+    if (choice.kind === "file") {
+      const templateFile = this.app.vault.getAbstractFileByPath(choice.path);
+      if (!(templateFile instanceof TFile)) return null;
+      title = `${choice.name} - ${currentMoment().format("YYYY-MM-DD HH[h]mm")}`;
+      body = await this.app.vault.read(templateFile);
+    } else {
+      title = currentMoment().format(this.settings.noteTitleFormat);
+      body = choice.kind === "default" ? this.settings.defaultNoteContent : "";
+      if (choice.kind === "default") dateFormat = "YYYY-MM-DD HH:mm";
+    }
 
     await this.ensureFolderExists(folder);
 
@@ -286,9 +323,9 @@ export default class FloatingNotePlugin extends Plugin {
       const suffix = attempt === 1 ? "" : ` (${attempt})`;
       const name = `${title}${suffix}`;
       const candidate = folder ? `${folder}/${name}.md` : `${name}.md`;
-      const content = renderTemplate(this.settings.defaultNoteContent, {
+      const content = renderTemplate(body, {
         title: name,
-        dateFormat: "YYYY-MM-DD HH:mm",
+        dateFormat,
         timeFormat: "HH:mm",
         format: formatNow,
       });

@@ -11,7 +11,7 @@ import { BrowserWindow as remoteBrowserWindow, mockRemoteWin } from "../__mocks_
 
 // We import the plugin class *after* jest module mocks are in place.
 // ts-jest will pick up jest.config.js moduleNameMapper automatically.
-import FloatingNotePlugin, { FloatingNoteSettingTab, renderTemplate, templateId, templateLabel } from "../main.ts";
+import FloatingNotePlugin, { FloatingNoteSettingTab, renderTemplate, templateId, templateLabel, BLANK_TEMPLATE, type TemplateChoice } from "../main.ts";
 import { moment } from "obsidian";
 
 // ── Helpers ────────────────────────────────────────────────────────────────
@@ -667,5 +667,63 @@ describe("templates folder", () => {
         const save = jest.spyOn(plugin, "saveData");
         await plugin.saveSettings();
         expect(save).toHaveBeenCalledWith(expect.objectContaining({ lastTemplate: "blank", noteFolder: "Quick Notes" }));
+    });
+});
+
+// ── openNoteFromTemplate ──────────────────────────────────────────────────
+
+describe("openNoteFromTemplate", () => {
+    const meeting: TemplateChoice = { kind: "file", path: "Templates/Meeting.md", name: "Meeting" };
+    beforeEach(() => {
+        jest.clearAllMocks();
+        jest.useFakeTimers();
+    });
+    afterEach(() => jest.useRealTimers());
+
+    async function setup() {
+        const plugin = makePlugin();
+        await plugin.loadSettings();
+        plugin.settings.templatesFolder = "Templates";
+        (plugin.app.vault.create as jest.Mock).mockReset().mockImplementation(async (p: string) => mkTFile(p));
+        return plugin;
+    }
+
+    it("Blank produces an empty file named with the title format", async () => {
+        const plugin = await setup();
+        (plugin.app.vault.getAbstractFileByPath as jest.Mock).mockReturnValue(null);
+        await plugin.openNoteFromTemplate(BLANK_TEMPLATE);
+        const [path, content] = (plugin.app.vault.create as jest.Mock).mock.calls[0];
+        expect(path).toMatch(/^Quick Notes\/Quick - \d{4}-\d{2}-\d{2} \d{2}h\d{2}\.md$/);
+        expect(content).toBe("");
+        expect(plugin.app.workspace.openPopoutLeaf).toHaveBeenCalledTimes(1);
+    });
+
+    it("folder template uses its name in the title and its rendered content", async () => {
+        const plugin = await setup();
+        seedFolder(plugin, "Templates", ["Templates/Meeting.md"]);
+        (plugin.app.vault.read as jest.Mock).mockResolvedValue("# {{title}}\n{{date}}");
+        await plugin.openNoteFromTemplate(meeting);
+        const [path, content]: [string, string] = (plugin.app.vault.create as jest.Mock).mock.calls[0];
+        expect(path).toMatch(/^Quick Notes\/Meeting - \d{4}-\d{2}-\d{2} \d{2}h\d{2}\.md$/);
+        const name = path.slice("Quick Notes/".length, -".md".length);
+        expect(content).toMatch(new RegExp(`^# ${name}\\n\\d{4}-\\d{2}-\\d{2}$`));
+    });
+
+    it("folder template that was deleted shows a notice and opens nothing", async () => {
+        const plugin = await setup();
+        (plugin.app.vault.getAbstractFileByPath as jest.Mock).mockReturnValue(null);
+        await plugin.openNoteFromTemplate(meeting);
+        expect(plugin.app.vault.create).not.toHaveBeenCalled();
+        expect(plugin.app.workspace.openPopoutLeaf).not.toHaveBeenCalled();
+        expect(plugin.lastTemplate).toBeNull();
+    });
+
+    it("records last used and saves", async () => {
+        const plugin = await setup();
+        seedFolder(plugin, "Templates", ["Templates/Meeting.md"]);
+        const save = jest.spyOn(plugin, "saveData");
+        await plugin.openNoteFromTemplate(meeting);
+        expect(plugin.lastTemplate).toBe("file:Templates/Meeting.md");
+        expect(save).toHaveBeenCalledWith(expect.objectContaining({ lastTemplate: "file:Templates/Meeting.md" }));
     });
 });
