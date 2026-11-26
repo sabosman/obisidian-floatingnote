@@ -33,8 +33,9 @@ interface FloatingNoteSettings {
 }
 
 interface FloatingWindowHandle {
+  id?: number;
   setAlwaysOnTop(flag: boolean, level?: string): void;
-  setVisibleOnAllWorkspaces(flag: boolean): void;
+  setVisibleOnAllWorkspaces(flag: boolean, options?: { visibleOnFullScreen?: boolean }): void;
   setOpacity(opacity: number): void;
   setTitle?(title: string): void;
 }
@@ -42,7 +43,19 @@ interface FloatingWindowHandle {
 interface ElectronRemoteModule {
   BrowserWindow: {
     getFocusedWindow(): FloatingWindowHandle | null;
+    getAllWindows?(): FloatingWindowHandle[];
   };
+}
+
+/**
+ * The floating note's window: the newest one (it was just created), else the focused one.
+ * Opening from the Dock can leave no window focused, so focus alone isn't reliable.
+ */
+function pickFloatingWindow(browserWindow: ElectronRemoteModule["BrowserWindow"] | null | undefined): FloatingWindowHandle | null {
+  if (!browserWindow) return null;
+  const newest = (browserWindow.getAllWindows?.() ?? [])
+    .reduce<FloatingWindowHandle | null>((best, win) => (best === null || (win.id ?? 0) > (best.id ?? 0) ? win : best), null);
+  return newest ?? browserWindow.getFocusedWindow();
 }
 
 /** The slice of Electron's main-process API used for the app-icon menu. */
@@ -492,16 +505,14 @@ export default class FloatingNotePlugin extends Plugin {
     try {
       // Access Electron's remote API (available in Obsidian's Electron context)
       const electronModule = runtimeRequire?.("electron") as ElectronModuleWithRemote | undefined;
-      const win =
-        electronModule?.remote?.BrowserWindow.getFocusedWindow() ??
-        null;
+      const win = pickFloatingWindow(electronModule?.remote?.BrowserWindow);
 
       if (win) {
         if (this.settings.alwaysOnTop) {
           // 'floating' level keeps it above most windows but below system UI
           win.setAlwaysOnTop(true, "floating");
-          // Makes it visible across all macOS Spaces / virtual desktops
-          win.setVisibleOnAllWorkspaces(true);
+          // Visible on every macOS Space, including full-screen apps' Spaces
+          win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
         }
 
         if (this.settings.opacity < 100) {
@@ -528,11 +539,11 @@ export default class FloatingNotePlugin extends Plugin {
       const electronRemote = runtimeRequire("@electron/remote") as ElectronRemoteImport;
       const browserWindow =
         electronRemote.BrowserWindow ?? electronRemote.default?.BrowserWindow ?? null;
-      const win = browserWindow?.getFocusedWindow() ?? null;
+      const win = pickFloatingWindow(browserWindow);
       if (win) {
         if (this.settings.alwaysOnTop) {
           win.setAlwaysOnTop(true, "floating");
-          win.setVisibleOnAllWorkspaces(true);
+          win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
         }
         if (this.settings.opacity < 100) {
           win.setOpacity(this.settings.opacity / 100);

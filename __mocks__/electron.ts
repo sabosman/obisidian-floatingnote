@@ -8,12 +8,14 @@ export const mockWin = {
 };
 
 export const remote: {
-    BrowserWindow: { getFocusedWindow: jest.Mock };
+    BrowserWindow: { getFocusedWindow: jest.Mock; getAllWindows: jest.Mock };
     app?: { dock?: { setMenu: jest.Mock }; setUserTasks: jest.Mock };
     Menu: { buildFromTemplate: jest.Mock };
 } = {
     BrowserWindow: {
         getFocusedWindow: jest.fn().mockReturnValue(mockWin),
+        // Empty by default so older tests exercise the focused-window fallback.
+        getAllWindows: jest.fn().mockReturnValue([]),
     },
     app: {
         dock: { setMenu: jest.fn() },

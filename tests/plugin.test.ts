@@ -404,7 +404,26 @@ describe("applyWindowSettings (Electron remote)", () => {
         (plugin as unknown as { applyWindowSettings(): void }).applyWindowSettings();
 
         expect(mockWin.setAlwaysOnTop).toHaveBeenCalledWith(true, "floating");
-        expect(mockWin.setVisibleOnAllWorkspaces).toHaveBeenCalledWith(true);
+        // visibleOnFullScreen lets the note sit over full-screen apps on macOS.
+        expect(mockWin.setVisibleOnAllWorkspaces).toHaveBeenCalledWith(true, { visibleOnFullScreen: true });
+    });
+
+    it("targets the newest window (the new note) even when no window has focus", async () => {
+        const plugin = makePlugin();
+        await plugin.loadSettings();
+        plugin.settings.alwaysOnTop = true;
+        plugin.settings.opacity = 80;
+        const mainWin = { ...mockWin, id: 1, setAlwaysOnTop: jest.fn(), setVisibleOnAllWorkspaces: jest.fn(), setOpacity: jest.fn(), setTitle: jest.fn() };
+        const popout = { ...mockWin, id: 5, setAlwaysOnTop: jest.fn(), setVisibleOnAllWorkspaces: jest.fn(), setOpacity: jest.fn(), setTitle: jest.fn() };
+        remote.BrowserWindow.getAllWindows.mockReturnValueOnce([popout, mainWin]);
+        remote.BrowserWindow.getFocusedWindow.mockReturnValueOnce(null);
+
+        (plugin as unknown as { applyWindowSettings(): void }).applyWindowSettings();
+
+        expect(popout.setAlwaysOnTop).toHaveBeenCalledWith(true, "floating");
+        expect(popout.setVisibleOnAllWorkspaces).toHaveBeenCalledWith(true, { visibleOnFullScreen: true });
+        expect(popout.setOpacity).toHaveBeenCalledWith(0.8);
+        expect(mainWin.setAlwaysOnTop).not.toHaveBeenCalled();
     });
 
     it("does NOT call setAlwaysOnTop when alwaysOnTop=false", async () => {
@@ -464,6 +483,7 @@ describe("applyWindowSettings (Electron remote)", () => {
         expect(mockWin.setAlwaysOnTop).not.toHaveBeenCalled();
         // Fallback mock should have been called
         expect(mockRemoteWin.setAlwaysOnTop).toHaveBeenCalledWith(true, "floating");
+        expect(mockRemoteWin.setVisibleOnAllWorkspaces).toHaveBeenCalledWith(true, { visibleOnFullScreen: true });
         expect(mockRemoteWin.setOpacity).toHaveBeenCalledWith(0.7);
     });
 });

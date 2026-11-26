@@ -36,6 +36,16 @@ __export(main_exports, {
 });
 module.exports = __toCommonJS(main_exports);
 var import_obsidian = require("obsidian");
+function pickFloatingWindow(browserWindow) {
+  var _a, _b;
+  if (!browserWindow)
+    return null;
+  const newest = ((_b = (_a = browserWindow.getAllWindows) == null ? void 0 : _a.call(browserWindow)) != null ? _b : []).reduce((best, win) => {
+    var _a2, _b2;
+    return best === null || ((_a2 = win.id) != null ? _a2 : 0) > ((_b2 = best.id) != null ? _b2 : 0) ? win : best;
+  }, null);
+  return newest != null ? newest : browserWindow.getFocusedWindow();
+}
 var runtimeRequire = typeof require === "function" ? require : null;
 var currentMoment = import_obsidian.moment;
 var PLACEHOLDER = /\{\{\s*(date|time|title)(?::([^}]*))?\s*\}\}/g;
@@ -383,19 +393,19 @@ var FloatingNotePlugin = class extends import_obsidian.Plugin {
     });
   }
   applyWindowSettings() {
-    var _a, _b, _c;
+    var _a, _b;
     try {
       const electronModule = runtimeRequire == null ? void 0 : runtimeRequire("electron");
-      const win = (_b = (_a = electronModule == null ? void 0 : electronModule.remote) == null ? void 0 : _a.BrowserWindow.getFocusedWindow()) != null ? _b : null;
+      const win = pickFloatingWindow((_a = electronModule == null ? void 0 : electronModule.remote) == null ? void 0 : _a.BrowserWindow);
       if (win) {
         if (this.settings.alwaysOnTop) {
           win.setAlwaysOnTop(true, "floating");
-          win.setVisibleOnAllWorkspaces(true);
+          win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
         }
         if (this.settings.opacity < 100) {
           win.setOpacity(this.settings.opacity / 100);
         }
-        (_c = win.setTitle) == null ? void 0 : _c.call(win, "Quick notes");
+        (_b = win.setTitle) == null ? void 0 : _b.call(win, "Quick notes");
       } else {
         this.tryElectronRemote();
       }
@@ -404,18 +414,18 @@ var FloatingNotePlugin = class extends import_obsidian.Plugin {
     }
   }
   tryElectronRemote() {
-    var _a, _b, _c, _d;
+    var _a, _b, _c;
     try {
       if (!runtimeRequire) {
         throw new Error("Runtime require is not available.");
       }
       const electronRemote = runtimeRequire("@electron/remote");
       const browserWindow = (_c = (_b = electronRemote.BrowserWindow) != null ? _b : (_a = electronRemote.default) == null ? void 0 : _a.BrowserWindow) != null ? _c : null;
-      const win = (_d = browserWindow == null ? void 0 : browserWindow.getFocusedWindow()) != null ? _d : null;
+      const win = pickFloatingWindow(browserWindow);
       if (win) {
         if (this.settings.alwaysOnTop) {
           win.setAlwaysOnTop(true, "floating");
-          win.setVisibleOnAllWorkspaces(true);
+          win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
         }
         if (this.settings.opacity < 100) {
           win.setOpacity(this.settings.opacity / 100);
