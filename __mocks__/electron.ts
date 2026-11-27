@@ -9,7 +9,7 @@ export const mockWin = {
 
 export const remote: {
     BrowserWindow: { getFocusedWindow: jest.Mock; getAllWindows: jest.Mock };
-    app?: { dock?: { setMenu: jest.Mock }; setUserTasks: jest.Mock };
+    app?: { dock?: { setMenu: jest.Mock }; setUserTasks: jest.Mock; setAppUserModelId: jest.Mock };
     Menu: { buildFromTemplate: jest.Mock };
 } = {
     BrowserWindow: {
@@ -20,6 +20,7 @@ export const remote: {
     app: {
         dock: { setMenu: jest.fn() },
         setUserTasks: jest.fn(),
+        setAppUserModelId: jest.fn(),
     },
     Menu: {
         buildFromTemplate: jest.fn((template: unknown[]) => ({ items: template })),

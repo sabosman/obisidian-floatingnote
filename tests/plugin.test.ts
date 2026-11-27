@@ -348,6 +348,46 @@ describe("openFloatingNote", () => {
         });
     });
 
+    describe("which screen the note opens on", () => {
+        const secondScreen = { workArea: { x: 1920, y: 0, width: 2560, height: 1400 } };
+        afterEach(() => { delete (remote as { screen?: unknown }).screen; });
+
+        async function openWith(screen: unknown, width = 400, height = 500) {
+            (remote as { screen?: unknown }).screen = screen;
+            const plugin = makePlugin();
+            await plugin.loadSettings();
+            plugin.settings.windowWidth = width;
+            plugin.settings.windowHeight = height;
+            plugin.settings.noteFolder = "";
+            (plugin.app.vault.create as jest.Mock).mockResolvedValueOnce(mkTFile("note.md"));
+            await plugin.openFloatingNote(true);
+            return (plugin.app.workspace.openPopoutLeaf as jest.Mock).mock.calls[0][0] as unknown;
+        }
+
+        it("centers the note on the screen the mouse is on", async () => {
+            const screen = {
+                getCursorScreenPoint: jest.fn().mockReturnValue({ x: 2500, y: 300 }),
+                getDisplayNearestPoint: jest.fn().mockReturnValue(secondScreen),
+            };
+            expect(await openWith(screen)).toEqual({ size: { width: 400, height: 500 }, x: 3000, y: 450 });
+            expect(screen.getDisplayNearestPoint).toHaveBeenCalledWith({ x: 2500, y: 300 });
+        });
+
+        it("keeps a note bigger than the screen inside its top-left corner", async () => {
+            const screen = {
+                getCursorScreenPoint: jest.fn().mockReturnValue({ x: 2500, y: 300 }),
+                getDisplayNearestPoint: jest.fn().mockReturnValue(secondScreen),
+            };
+            expect(await openWith(screen, 3000, 2000)).toEqual({ size: { width: 3000, height: 2000 }, x: 1920, y: 0 });
+        });
+
+        it("leaves the position to Obsidian when the screen API is missing or fails", async () => {
+            expect(await openWith(undefined)).toEqual({ size: { width: 400, height: 500 } });
+            const broken = { getCursorScreenPoint: () => { throw new Error("no"); }, getDisplayNearestPoint: jest.fn() };
+            expect(await openWith(broken)).toEqual({ size: { width: 400, height: 500 } });
+        });
+    });
+
     it("uses the window timer and styles the new popout after opening", async () => {
         const plugin = makePlugin();
         await plugin.loadSettings();
@@ -1173,7 +1213,7 @@ describe("floating-quick-note link", () => {
 
 describe("app-icon menu", () => {
     const platform = Platform as { isMacOS: boolean; isWin: boolean };
-    const app = remote.app as { dock: { setMenu: jest.Mock }; setUserTasks: jest.Mock };
+    const app = remote.app as { dock: { setMenu: jest.Mock }; setUserTasks: jest.Mock; setAppUserModelId: jest.Mock };
     const buildFromTemplate = remote.Menu.buildFromTemplate;
     beforeEach(() => {
         jest.clearAllMocks();
@@ -1225,6 +1265,27 @@ describe("app-icon menu", () => {
               description: "Today's quick note", iconPath: process.execPath, iconIndex: 0 },
         ]);
         expect(app.dock.setMenu).not.toHaveBeenCalled();
+    });
+
+    it("files Windows tasks under Obsidian's own taskbar icon", async () => {
+        // Without this, Windows files the tasks under Electron's default app ID: they then show
+        // on the DevTools window's icon instead of Obsidian's.
+        platform.isWin = true;
+        const plugin = await setup([], ["default"]);
+        plugin.applyAppMenu();
+        plugin.onunload();
+        expect(app.setAppUserModelId).toHaveBeenCalledWith("md.Obsidian");
+        const idOrder = app.setAppUserModelId.mock.invocationCallOrder;
+        const taskOrder = app.setUserTasks.mock.invocationCallOrder;
+        expect(idOrder).toHaveLength(taskOrder.length);
+        idOrder.forEach((order, i) => expect(order).toBeLessThan(taskOrder[i]));
+    });
+
+    it("leaves the app ID alone on macOS", async () => {
+        platform.isMacOS = true;
+        const plugin = await setup([], ["default"]);
+        plugin.applyAppMenu();
+        expect(app.setAppUserModelId).not.toHaveBeenCalled();
     });
 
     it("does nothing on Linux", async () => {

@@ -46,6 +46,7 @@ function pickFloatingWindow(browserWindow) {
   }, null);
   return newest != null ? newest : browserWindow.getFocusedWindow();
 }
+var OBSIDIAN_APP_ID = "md.Obsidian";
 var runtimeRequire = typeof require === "function" ? require : null;
 var currentMoment = import_obsidian.moment;
 var PLACEHOLDER = /\{\{\s*(date|time|title)(?::([^}]*))?\s*\}\}/g;
@@ -253,6 +254,7 @@ var FloatingNotePlugin = class extends import_obsidian.Plugin {
     this.setAppMenu([]);
   }
   setAppMenu(entries) {
+    var _a, _b;
     if (!import_obsidian.Platform.isMacOS && !import_obsidian.Platform.isWin)
       return;
     try {
@@ -268,6 +270,7 @@ var FloatingNotePlugin = class extends import_obsidian.Plugin {
       } else {
         if (!remote.app.setUserTasks)
           throw new Error("app.setUserTasks is not available.");
+        (_b = (_a = remote.app).setAppUserModelId) == null ? void 0 : _b.call(_a, OBSIDIAN_APP_ID);
         const vault = this.app.vault.getName();
         remote.app.setUserTasks(entries.map((entry) => ({
           program: process.execPath,
@@ -356,13 +359,32 @@ var FloatingNotePlugin = class extends import_obsidian.Plugin {
       }
     }
   }
+  /**
+   * Where to put a new note: centered on the screen the mouse is on, so it opens where you're
+   * working (Windows otherwise picks the main screen). Undefined leaves it to Obsidian.
+   */
+  popoutPosition(width, height) {
+    var _a, _b;
+    try {
+      const screen = (_b = (_a = runtimeRequire == null ? void 0 : runtimeRequire("electron")) == null ? void 0 : _a.remote) == null ? void 0 : _b.screen;
+      if (!screen)
+        return void 0;
+      const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
+      return {
+        x: Math.round(area.x + Math.max(0, (area.width - width) / 2)),
+        y: Math.round(area.y + Math.max(0, (area.height - height) / 2))
+      };
+    } catch (e) {
+      return void 0;
+    }
+  }
   async openFileInPopout(file) {
     var _a;
+    const width = this.settings.windowWidth;
+    const height = this.settings.windowHeight;
     const leaf = this.app.workspace.openPopoutLeaf({
-      size: {
-        width: this.settings.windowWidth,
-        height: this.settings.windowHeight
-      }
+      size: { width, height },
+      ...this.popoutPosition(width, height)
     });
     await leaf.openFile(file, { active: true, state: { mode: "source" } });
     const view = leaf.view;

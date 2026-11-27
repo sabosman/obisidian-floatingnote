@@ -18,7 +18,7 @@ import {
 // Extend the Obsidian App type to include popout window API
 declare module "obsidian" {
   interface Workspace {
-    openPopoutLeaf(options?: { size?: { width: number; height: number } }): WorkspaceLeaf;
+    openPopoutLeaf(options?: { x?: number; y?: number; size?: { width: number; height: number } }): WorkspaceLeaf;
   }
 }
 
@@ -59,6 +59,9 @@ function pickFloatingWindow(browserWindow: ElectronRemoteModule["BrowserWindow"]
   return newest ?? browserWindow.getFocusedWindow();
 }
 
+/** The Windows app ID of Obsidian's windows and taskbar icon (from its installer). */
+const OBSIDIAN_APP_ID = "md.Obsidian";
+
 /** The slice of Electron's main-process API used for the app-icon menu. */
 interface UserTask {
   program: string;
@@ -72,12 +75,18 @@ interface RemoteAppMenuApi {
   app: {
     dock?: { setMenu(menu: unknown): void };
     setUserTasks?(tasks: UserTask[]): boolean;
+    setAppUserModelId?(id: string): void;
   };
   Menu: { buildFromTemplate(template: Array<{ label: string; click: () => void }>): unknown };
 }
 
+interface RemoteScreenApi {
+  getCursorScreenPoint(): { x: number; y: number };
+  getDisplayNearestPoint(point: { x: number; y: number }): { workArea: { x: number; y: number; width: number; height: number } };
+}
+
 type ElectronModuleWithRemote = {
-  remote?: ElectronRemoteModule & Partial<RemoteAppMenuApi>;
+  remote?: ElectronRemoteModule & Partial<RemoteAppMenuApi> & { screen?: RemoteScreenApi };
 };
 
 interface ElectronRemoteImport {
@@ -363,6 +372,9 @@ export default class FloatingNotePlugin extends Plugin {
         ));
       } else {
         if (!remote.app.setUserTasks) throw new Error("app.setUserTasks is not available.");
+        // Obsidian's windows (and its taskbar icon) use this app ID, but the process keeps
+        // Electron's default, so tasks would land on another icon (e.g. the DevTools window's).
+        remote.app.setAppUserModelId?.(OBSIDIAN_APP_ID);
         const vault = this.app.vault.getName();
         remote.app.setUserTasks(entries.map(entry => ({
           program: process.execPath,
@@ -460,13 +472,31 @@ export default class FloatingNotePlugin extends Plugin {
     }
   }
 
+  /**
+   * Where to put a new note: centered on the screen the mouse is on, so it opens where you're
+   * working (Windows otherwise picks the main screen). Undefined leaves it to Obsidian.
+   */
+  private popoutPosition(width: number, height: number): { x: number; y: number } | undefined {
+    try {
+      const screen = (runtimeRequire?.("electron") as ElectronModuleWithRemote | undefined)?.remote?.screen;
+      if (!screen) return undefined;
+      const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
+      return {
+        x: Math.round(area.x + Math.max(0, (area.width - width) / 2)),
+        y: Math.round(area.y + Math.max(0, (area.height - height) / 2)),
+      };
+    } catch {
+      return undefined;
+    }
+  }
+
   private async openFileInPopout(file: TFile) {
     // Open a new popout (detached) window
+    const width = this.settings.windowWidth;
+    const height = this.settings.windowHeight;
     const leaf = this.app.workspace.openPopoutLeaf({
-      size: {
-        width: this.settings.windowWidth,
-        height: this.settings.windowHeight,
-      },
+      size: { width, height },
+      ...this.popoutPosition(width, height),
     });
 
     await leaf.openFile(file, { active: true, state: { mode: "source" } });
