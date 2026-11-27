@@ -156,7 +156,7 @@ var FloatingNotePlugin = class extends import_obsidian.Plugin {
     this.registerObsidianProtocolHandler("floating-quick-note", (params) => this.handleLink(params));
     this.registerDomEvent(window, "focus", () => this.applyAppMenu());
     this.registerDomEvent(window, "beforeunload", () => this.clearAppMenu());
-    this.addRibbonIcon("pin", "Open new floating quick note", () => {
+    this.addRibbonIcon("sticky-note", "Open new floating quick note", () => {
       this.startNewNote();
     });
     this.settingTab = new FloatingNoteSettingTab(this.app, this);

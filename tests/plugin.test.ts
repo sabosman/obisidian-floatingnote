@@ -820,7 +820,9 @@ describe("startNewNote and the template picker", () => {
         const plugin = makePlugin();
         const start = jest.spyOn(plugin, "startNewNote").mockImplementation(() => undefined);
         await plugin.onload();
-        const ribbonCb = (plugin.addRibbonIcon as jest.Mock).mock.calls[0][2];
+        const [icon, tooltip, ribbonCb] = (plugin.addRibbonIcon as jest.Mock).mock.calls[0];
+        expect(icon).toBe("sticky-note");
+        expect(tooltip).toBe("Open new floating quick note");
         ribbonCb();
         const cmd = (plugin.addCommand as jest.Mock).mock.calls.map(c => c[0]).find(c => c.id === "open-new-note");
         cmd.callback();

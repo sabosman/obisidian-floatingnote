@@ -13,7 +13,7 @@ Floating Quick Note is an Obsidian plugin that lets you open a small, detached n
 
 ## How to use it
 
-1. Click the pin icon in the sidebar to open a new quick note.
+1. Click the sticky-note icon in the sidebar to open a new quick note.
 2. Use the command palette (Cmd/Ctrl + P) and search for "Floating Quick Note" to open a new one.
 3. You can also set up a keyboard shortcut in the Obsidian settings if you use it often.
 

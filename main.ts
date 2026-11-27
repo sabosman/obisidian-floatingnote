@@ -250,7 +250,7 @@ export default class FloatingNotePlugin extends Plugin {
     this.registerDomEvent(window, "beforeunload", () => this.clearAppMenu());
 
     // Ribbon icon for quick access
-    this.addRibbonIcon("pin", "Open new floating quick note", () => {
+    this.addRibbonIcon("sticky-note", "Open new floating quick note", () => {
       this.startNewNote();
     });
 
