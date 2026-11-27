@@ -1367,3 +1367,61 @@ describe("app-icon menu review fixes", () => {
         expect(remote.Menu.buildFromTemplate).toHaveBeenLastCalledWith([]);
     });
 });
+
+// ── "last used" hint in the template list ─────────────────────────────────
+
+/** Minimal stand-in for an Obsidian HTMLElement: records classes, text and children. */
+type FakeEl = { cls: string[]; text: string; children: FakeEl[]; addClass(c: string): void; setText(t: string): void;
+    createDiv(o?: { cls?: string; text?: string }): FakeEl; createSpan(o?: { cls?: string; text?: string }): FakeEl };
+function fakeEl(cls: string[] = [], text = ""): FakeEl {
+    const el: FakeEl = {
+        cls, text, children: [],
+        addClass(c) { el.cls.push(c); },
+        setText(t) { el.text = t; },
+        createDiv(o) { const child = fakeEl(o?.cls ? [o.cls] : [], o?.text ?? ""); el.children.push(child); return child; },
+        createSpan(o) { const child = fakeEl(o?.cls ? [o.cls] : [], o?.text ?? ""); el.children.push(child); return child; },
+    };
+    return el;
+}
+const allText = (el: FakeEl): string[] => [el.text, ...el.children.flatMap(allText)].filter(Boolean);
+
+describe("template list last-used hint", () => {
+    beforeEach(() => {
+        jest.clearAllMocks();
+        modals().length = 0;
+    });
+
+    async function openList(lastTemplate: string | null) {
+        const plugin = makePlugin();
+        await plugin.loadSettings();
+        plugin.settings.templatesFolder = "Templates";
+        seedFolder(plugin, "Templates", ["Templates/Meeting.md"]);
+        plugin.lastTemplate = lastTemplate;
+        jest.spyOn(plugin, "openNoteFromTemplate").mockResolvedValue(undefined);
+        plugin.startNewNote();
+        const modal = modals()[0];
+        const render = (item: TemplateChoice) => {
+            const el = fakeEl();
+            modal.renderSuggestion({ item, match: { score: 0, matches: [] } }, el as unknown as HTMLElement);
+            return el;
+        };
+        return { modal, render };
+    }
+
+    it("marks the last used template", async () => {
+        const { modal, render } = await openList("file:Templates/Meeting.md");
+        const [first, ...rest] = modal.getItems();
+        expect(allText(render(first))).toEqual(["Meeting", "last used"]);
+        for (const item of rest) expect(allText(render(item))).not.toContain("last used");
+    });
+
+    it("marks nothing when no template has been used yet", async () => {
+        const { modal, render } = await openList(null);
+        for (const item of modal.getItems()) expect(allText(render(item))).not.toContain("last used");
+    });
+
+    it("keeps search on the template name only", async () => {
+        const { modal } = await openList("file:Templates/Meeting.md");
+        expect(modal.getItemText(modal.getItems()[0])).toBe("Meeting");
+    });
+});

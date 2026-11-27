@@ -1,5 +1,6 @@
 import {
   App,
+  type FuzzyMatch,
   FuzzySuggestModal,
   MarkdownView,
   moment,
@@ -770,6 +771,18 @@ export class TemplatePickerModal extends FuzzySuggestModal<TemplateChoice> {
 
   getItemText(item: TemplateChoice): string {
     return templateLabel(item, this.choices);
+  }
+
+  /** Name on the left; a muted "last used" on the right, like hotkeys in the command palette. */
+  renderSuggestion(match: FuzzyMatch<TemplateChoice>, el: HTMLElement): void {
+    if (templateId(match.item) !== this.plugin.lastTemplate) {
+      super.renderSuggestion(match, el);
+      return;
+    }
+    el.addClass("mod-complex");
+    const title = el.createDiv({ cls: "suggestion-content" }).createDiv({ cls: "suggestion-title" });
+    super.renderSuggestion(match, title);
+    el.createDiv({ cls: "suggestion-aux" }).createSpan({ cls: "suggestion-flair", text: "last used" });
   }
 
   onChooseItem(item: TemplateChoice): void {

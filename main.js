@@ -630,6 +630,17 @@ var TemplatePickerModal = class extends import_obsidian.FuzzySuggestModal {
   getItemText(item) {
     return templateLabel(item, this.choices);
   }
+  /** Name on the left; a muted "last used" on the right, like hotkeys in the command palette. */
+  renderSuggestion(match, el) {
+    if (templateId(match.item) !== this.plugin.lastTemplate) {
+      super.renderSuggestion(match, el);
+      return;
+    }
+    el.addClass("mod-complex");
+    const title = el.createDiv({ cls: "suggestion-content" }).createDiv({ cls: "suggestion-title" });
+    super.renderSuggestion(match, title);
+    el.createDiv({ cls: "suggestion-aux" }).createSpan({ cls: "suggestion-flair", text: "last used" });
+  }
   onChooseItem(item) {
     void this.plugin.openNoteFromTemplate(item);
   }

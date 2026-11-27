@@ -150,6 +150,10 @@ export class FuzzySuggestModal<T> {
     getItems(): T[] { return []; }
     getItemText(_item: T): string { void _item; return ""; }
     onChooseItem(_item: T, _evt: unknown): void { void _item; void _evt; }
+    /** Like Obsidian: writes the item's text into the element. */
+    renderSuggestion(match: { item: T }, el: { setText(text: string): void }): void {
+        el.setText(this.getItemText(match.item));
+    }
 }
 
 // ── PluginSettingTab stub ─────────────────────────────────────────────────
