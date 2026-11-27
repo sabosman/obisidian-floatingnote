@@ -76,6 +76,7 @@ interface RemoteAppMenuApi {
     dock?: { setMenu(menu: unknown): void };
     setUserTasks?(tasks: UserTask[]): boolean;
     setAppUserModelId?(id: string): void;
+    setJumpList?(categories: null): string;
   };
   Menu: { buildFromTemplate(template: Array<{ label: string; click: () => void }>): unknown };
 }
@@ -375,6 +376,11 @@ export default class FloatingNotePlugin extends Plugin {
         // Obsidian's windows (and its taskbar icon) use this app ID, but the process keeps
         // Electron's default, so tasks would land on another icon (e.g. the DevTools window's).
         remote.app.setAppUserModelId?.(OBSIDIAN_APP_ID);
+        // An empty task list leaves the old entries on the taskbar; deleting the list clears them.
+        if (entries.length === 0 && remote.app.setJumpList) {
+          remote.app.setJumpList(null);
+          return;
+        }
         const vault = this.app.vault.getName();
         remote.app.setUserTasks(entries.map(entry => ({
           program: process.execPath,

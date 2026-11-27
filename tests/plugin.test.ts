@@ -1213,7 +1213,7 @@ describe("floating-quick-note link", () => {
 
 describe("app-icon menu", () => {
     const platform = Platform as { isMacOS: boolean; isWin: boolean };
-    const app = remote.app as { dock: { setMenu: jest.Mock }; setUserTasks: jest.Mock; setAppUserModelId: jest.Mock };
+    const app = remote.app as { dock: { setMenu: jest.Mock }; setUserTasks: jest.Mock; setAppUserModelId: jest.Mock; setJumpList: jest.Mock };
     const buildFromTemplate = remote.Menu.buildFromTemplate;
     beforeEach(() => {
         jest.clearAllMocks();
@@ -1276,9 +1276,10 @@ describe("app-icon menu", () => {
         plugin.onunload();
         expect(app.setAppUserModelId).toHaveBeenCalledWith("md.Obsidian");
         const idOrder = app.setAppUserModelId.mock.invocationCallOrder;
-        const taskOrder = app.setUserTasks.mock.invocationCallOrder;
-        expect(idOrder).toHaveLength(taskOrder.length);
-        idOrder.forEach((order, i) => expect(order).toBeLessThan(taskOrder[i]));
+        const listOrder = [...app.setUserTasks.mock.invocationCallOrder, ...app.setJumpList.mock.invocationCallOrder]
+            .sort((a, b) => a - b);
+        expect(idOrder).toHaveLength(listOrder.length);
+        idOrder.forEach((order, i) => expect(order).toBeLessThan(listOrder[i]));
     });
 
     it("leaves the app ID alone on macOS", async () => {
@@ -1303,7 +1304,30 @@ describe("app-icon menu", () => {
             expect(buildFromTemplate).toHaveBeenLastCalledWith([]);
             expect(app.dock.setMenu).toHaveBeenCalledWith({ items: [] });
         } else {
+            // An empty task list doesn't clear the taskbar menu on Windows; deleting the list does.
+            expect(app.setJumpList).toHaveBeenCalledWith(null);
+            expect(app.setUserTasks).not.toHaveBeenCalled();
+        }
+    });
+
+    it("deletes the Windows list when every entry is switched off", async () => {
+        platform.isWin = true;
+        const plugin = await setup([], []);
+        plugin.applyAppMenu();
+        expect(app.setJumpList).toHaveBeenCalledWith(null);
+        expect(app.setUserTasks).not.toHaveBeenCalled();
+    });
+
+    it("falls back to an empty task list when the list can't be deleted", async () => {
+        platform.isWin = true;
+        const saved = app.setJumpList;
+        delete (app as { setJumpList?: jest.Mock }).setJumpList;
+        try {
+            const plugin = await setup([], ["default"]);
+            plugin.onunload();
             expect(app.setUserTasks).toHaveBeenCalledWith([]);
+        } finally {
+            app.setJumpList = saved;
         }
     });
 

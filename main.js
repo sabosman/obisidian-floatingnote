@@ -271,6 +271,10 @@ var FloatingNotePlugin = class extends import_obsidian.Plugin {
         if (!remote.app.setUserTasks)
           throw new Error("app.setUserTasks is not available.");
         (_b = (_a = remote.app).setAppUserModelId) == null ? void 0 : _b.call(_a, OBSIDIAN_APP_ID);
+        if (entries.length === 0 && remote.app.setJumpList) {
+          remote.app.setJumpList(null);
+          return;
+        }
         const vault = this.app.vault.getName();
         remote.app.setUserTasks(entries.map((entry) => ({
           program: process.execPath,
