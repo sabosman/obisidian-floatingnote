@@ -6,11 +6,11 @@
 
 ## Why you'll like it
 
-- **Always within reach.** One click on the sidebar button, a hotkey, or right-click Obsidian's icon in the Dock or taskbar.
-- **Starts in the right shape.** Pick a template: meeting notes, a quick to-do, or a blank page for ideas. The one you used last is at the top.
-- **Stays out of your way.** Set its size and transparency. It floats above your other apps until you close it.
-- **Works with your tools.** Open notes from Shortcuts, Raycast, Alfred or a Stream Deck with an `obsidian://` link.
-- **Just Markdown.** Every note is a normal file in your vault, named after its template and the time.
+- Always within reach with one click on the sidebar button, a hotkey, or right-click Obsidian's icon in the Dock or taskbar.
+- Pick a template: meeting notes, a quick to-do, or a blank page for ideas. The one you used last is at the top.
+- Set its size and transparency. It floats above your other apps until you close it.
+- Works with your tools. Open notes from Shortcuts, Raycast, Alfred or a Stream Deck with an `obsidian://` link.
+- Every note is a normal file in your vault, named after its template and the time.
 
 Desktop only. The Dock and taskbar menu works on Mac and Windows.
 
