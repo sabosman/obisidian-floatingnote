@@ -3,7 +3,7 @@
   "name": "Floating Quick Note",
   "version": "1.0.2",
   "minAppVersion": "1.4.0",
-  "description": "Open a floating always-on-top note window for quick notes.",
+  "description": "Take notes in a small window that floats above your other apps. Start one from the sidebar, the Dock or taskbar, or a link in Shortcuts and Raycast.",
   "author": "Sander Bosmans",
   "authorUrl": "",
   "isDesktopOnly": true

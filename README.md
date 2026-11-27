@@ -1,15 +1,18 @@
 # Floating Quick Note
 
-Floating Quick Note is an Obsidian plugin that lets you open a small, detached note window that stays on top of your other apps. It is great for taking notes during meetings or while you are working in other programs without having to switch back and forth to Obsidian.
+**Take notes without leaving the app you're in.** Floating Quick Note opens a small Obsidian note that stays on top of Zoom, Teams, your browser or anything else, and saves straight into your vault.
 
-## What it does
+<!-- TODO: add a short demo GIF here: right-click the Dock icon → "New Meeting note" → the note floats over a video call. -->
 
-- Opens a floating window that stays visible even when you use other apps like Meet, Zoom or Teams.
-- Comes with a button in the sidebar for quick access.
-- Start each note from the right template: meeting notes, a quick to-do, an empty page for ideas, or anything you keep in your templates folder.
-- Right-click the Obsidian icon in the Dock (Mac) or taskbar (Windows) to open a floating note without switching to Obsidian.
-- Open floating notes from Shortcuts, Raycast, Alfred or a Stream Deck with an `obsidian://` link.
-- You can customize the window size, transparency, and where your notes are saved.
+## Why you'll like it
+
+- **Always within reach.** One click on the sidebar button, a hotkey, or right-click Obsidian's icon in the Dock or taskbar.
+- **Starts in the right shape.** Pick a template: meeting notes, a quick to-do, or a blank page for ideas. The one you used last is at the top.
+- **Stays out of your way.** Set its size and transparency. It floats above your other apps until you close it.
+- **Works with your tools.** Open notes from Shortcuts, Raycast, Alfred or a Stream Deck with an `obsidian://` link.
+- **Just Markdown.** Every note is a normal file in your vault, named after its template and the time.
+
+Desktop only. The Dock and taskbar menu works on Mac and Windows.
 
 ## How to use it
 
