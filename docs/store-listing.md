@@ -69,7 +69,7 @@ The store's search uses a copy of the description in Obsidian's public plugin li
 
 ## Before publishing
 
-- [ ] Windows check: taskbar entries open notes and disappear after quitting Obsidian
+- [x] Windows check: taskbar entries open notes and disappear after quitting Obsidian or turning the plugin off; notes open on the screen the mouse is on
 - [ ] Demo GIF recorded and added to the README
 - [ ] Version bumped in `package.json`, `manifest.json` and `versions.json`
 - [ ] Tag pushed and draft release reviewed and published (see README → Releasing)
