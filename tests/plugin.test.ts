@@ -1698,6 +1698,40 @@ describe("float an existing note", () => {
             expect(workspace(plugin).moveLeafToPopout).toHaveBeenCalledWith(agenda, expect.anything());
         });
 
+        it("floats the clicked note, not the graph tab, from a local graph's node menu", async () => {
+            const plugin = await setupPlugin();
+            const open = await fileMenu(plugin);
+            const graph = mainLeaf("Notes/Hub.md"); // a local graph is a FileView for its centre note
+            const node = mkTFile("Notes/Agenda.md");
+            rootLeaves(plugin, [graph]);
+            const items = open(node, "graph-context-menu", graph);
+            expect(items).toHaveLength(1);
+            await items[0].click?.();
+            expect(workspace(plugin).moveLeafToPopout).not.toHaveBeenCalled();
+            const popout = workspace(plugin).openPopoutLeaf.mock.results[0].value as WorkspaceLeaf;
+            expect(popout.openFile).toHaveBeenCalledWith(node, expect.anything());
+        });
+
+        it("loads and moves a main-window tab Obsidian hasn't loaded yet", async () => {
+            const plugin = await setupPlugin();
+            const open = await fileMenu(plugin);
+            const file = mkTFile("Notes/Agenda.md");
+            const deferred = new WorkspaceLeaf();
+            deferred.view = {} as never; // not a FileView until loaded
+            (deferred.getViewState as jest.Mock).mockReturnValue({ type: "markdown", state: { file: "Notes/Agenda.md" } });
+            (deferred.loadIfDeferred as jest.Mock).mockImplementation(() => {
+                const loaded = mainLeaf("Notes/Agenda.md");
+                deferred.view = loaded.view;
+                return Promise.resolve();
+            });
+            rootLeaves(plugin, [deferred]);
+            const items = open(file, "file-explorer-context-menu");
+            await items[0].click?.();
+            expect(deferred.loadIfDeferred).toHaveBeenCalled();
+            expect(workspace(plugin).moveLeafToPopout).toHaveBeenCalledWith(deferred, expect.anything());
+            expect(workspace(plugin).openPopoutLeaf).not.toHaveBeenCalled();
+        });
+
         it("opens a new floating window when the file isn't open in the main window", async () => {
             const plugin = await setupPlugin();
             const open = await fileMenu(plugin);

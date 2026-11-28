@@ -85,6 +85,8 @@ export class WorkspaceLeaf {
     view: FileView = new MarkdownView();
     openFile = jest.fn().mockResolvedValue(undefined);
     getRoot = jest.fn((): unknown => ROOT_SPLIT);
+    getViewState = jest.fn((): { type: string; state?: Record<string, unknown> } => ({ type: "empty", state: {} }));
+    loadIfDeferred = jest.fn().mockResolvedValue(undefined);
 }
 
 // ── App stub ──────────────────────────────────────────────────────────────

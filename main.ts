@@ -260,11 +260,14 @@ export default class FloatingNotePlugin extends Plugin {
     // Right-click a tab or a file → "Open in floating window"
     this.registerEvent(this.app.workspace.on("file-menu", (menu, file, _source, leaf) => {
       if (!(file instanceof TFile)) return;
-      if (leaf && !this.canFloat(leaf)) return;
+      // A leaf is "this tab" only when it shows the file: a local graph passes its own leaf
+      // for the node you clicked, and that node's note is what should float.
+      const tab = leaf && leaf.view instanceof FileView && leaf.view.file?.path === file.path ? leaf : null;
+      if (tab && !this.canFloat(tab)) return;
       menu.addItem(item => item
         .setTitle("Open in floating window")
         .setIcon("sticky-note")
-        .onClick(() => leaf ? this.floatLeaf(leaf) : this.floatFile(file)));
+        .onClick(() => tab ? this.floatLeaf(tab) : this.floatFile(file)));
     }));
 
     this.app.workspace.onLayoutReady(() => this.refreshTemplateCommands());
@@ -560,11 +563,17 @@ export default class FloatingNotePlugin extends Plugin {
   async floatFile(file: TFile) {
     const shows = (leaf: WorkspaceLeaf | null | undefined): leaf is WorkspaceLeaf =>
       this.canFloat(leaf) && (leaf.view as FileView).file?.path === file.path;
+    // Background tabs aren't loaded after a restart (Obsidian 1.7+); match them by their saved state.
+    const waiting = (leaf: WorkspaceLeaf) =>
+      leaf.getRoot() === this.app.workspace.rootSplit && !(leaf.view instanceof FileView) &&
+      leaf.getViewState().state?.file === file.path;
     let target: WorkspaceLeaf | null = null;
     const active = this.app.workspace.getActiveViewOfType(FileView)?.leaf;
     if (shows(active)) target = active;
-    else this.app.workspace.iterateRootLeaves(leaf => { if (!target && shows(leaf)) target = leaf; });
-    if (target) this.floatLeaf(target);
+    else this.app.workspace.iterateRootLeaves(leaf => { if (!target && (shows(leaf) || waiting(leaf))) target = leaf; });
+    const found = target as WorkspaceLeaf | null;
+    if (found && !this.canFloat(found)) await (found as { loadIfDeferred?: () => Promise<void> }).loadIfDeferred?.();
+    if (found && this.canFloat(found)) this.floatLeaf(found);
     else await this.openFileInPopout(file);
   }
 

@@ -160,11 +160,13 @@ var FloatingNotePlugin = class extends import_obsidian.Plugin {
       }
     });
     this.registerEvent(this.app.workspace.on("file-menu", (menu, file, _source, leaf) => {
+      var _a;
       if (!(file instanceof import_obsidian.TFile))
         return;
-      if (leaf && !this.canFloat(leaf))
+      const tab = leaf && leaf.view instanceof import_obsidian.FileView && ((_a = leaf.view.file) == null ? void 0 : _a.path) === file.path ? leaf : null;
+      if (tab && !this.canFloat(tab))
         return;
-      menu.addItem((item) => item.setTitle("Open in floating window").setIcon("sticky-note").onClick(() => leaf ? this.floatLeaf(leaf) : this.floatFile(file)));
+      menu.addItem((item) => item.setTitle("Open in floating window").setIcon("sticky-note").onClick(() => tab ? this.floatLeaf(tab) : this.floatFile(file)));
     }));
     this.app.workspace.onLayoutReady(() => this.refreshTemplateCommands());
     const refreshIfTemplate = (...paths) => {
@@ -438,10 +440,14 @@ var FloatingNotePlugin = class extends import_obsidian.Plugin {
    * the file in a new floating window when no main-window tab shows it.
    */
   async floatFile(file) {
-    var _a;
+    var _a, _b;
     const shows = (leaf) => {
       var _a2;
       return this.canFloat(leaf) && ((_a2 = leaf.view.file) == null ? void 0 : _a2.path) === file.path;
+    };
+    const waiting = (leaf) => {
+      var _a2;
+      return leaf.getRoot() === this.app.workspace.rootSplit && !(leaf.view instanceof import_obsidian.FileView) && ((_a2 = leaf.getViewState().state) == null ? void 0 : _a2.file) === file.path;
     };
     let target = null;
     const active = (_a = this.app.workspace.getActiveViewOfType(import_obsidian.FileView)) == null ? void 0 : _a.leaf;
@@ -449,11 +455,14 @@ var FloatingNotePlugin = class extends import_obsidian.Plugin {
       target = active;
     else
       this.app.workspace.iterateRootLeaves((leaf) => {
-        if (!target && shows(leaf))
+        if (!target && (shows(leaf) || waiting(leaf)))
           target = leaf;
       });
-    if (target)
-      this.floatLeaf(target);
+    const found = target;
+    if (found && !this.canFloat(found))
+      await ((_b = found.loadIfDeferred) == null ? void 0 : _b.call(found));
+    if (found && this.canFloat(found))
+      this.floatLeaf(found);
     else
       await this.openFileInPopout(file);
   }
