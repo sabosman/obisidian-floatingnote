@@ -96,6 +96,8 @@ export class App {
         rootSplit: ROOT_SPLIT,
         moveLeafToPopout: jest.fn(),
         getActiveViewOfType: jest.fn((): unknown => null),
+        iterateRootLeaves: jest.fn(),
+        on: jest.fn((name: string, cb: (...args: unknown[]) => void) => ({ name, cb })),
     };
     vault = {
         getAbstractFileByPath: jest.fn().mockReturnValue(null),

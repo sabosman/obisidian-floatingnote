@@ -949,7 +949,8 @@ describe("per-template commands", () => {
         vaultHandler(plugin, "delete")(mkTFile("Templates/New.md"));
         vaultHandler(plugin, "rename")(mkTFile("Elsewhere/New.md"), "Templates/New.md");
         expect(refresh).toHaveBeenCalledTimes(3);
-        expect(plugin.registerEvent).toHaveBeenCalledTimes(3);
+        // Three vault events plus the file-menu item.
+        expect(plugin.registerEvent).toHaveBeenCalledTimes(4);
     });
 
     it("saving settings (e.g. a new templates folder) triggers a refresh", async () => {
@@ -1614,6 +1615,102 @@ describe("float an existing note", () => {
             expect(cmd.checkCallback(true)).toBe(false);
             expect(cmd.checkCallback(false)).toBe(false);
             expect(workspace(plugin).moveLeafToPopout).not.toHaveBeenCalled();
+        });
+    });
+
+    describe("right-click menu", () => {
+        type Item = { title?: string; icon?: string; click?: () => unknown };
+        async function fileMenu(plugin: FloatingNotePlugin) {
+            await plugin.onload();
+            plugin.settings.windowWidth = 600; // onload reloads the settings
+            plugin.settings.windowHeight = 700;
+            const on = (plugin.app.workspace as unknown as { on: jest.Mock }).on;
+            const call = on.mock.calls.find(c => c[0] === "file-menu");
+            if (!call) throw new Error("no file-menu handler");
+            const handler = call[1] as (menu: unknown, file: unknown, source: string, leaf?: WorkspaceLeaf) => void;
+            return (file: unknown, source: string, leaf?: WorkspaceLeaf) => {
+                const items: Item[] = [];
+                const menu = {
+                    addItem(cb: (item: unknown) => void) {
+                        const item: Item = {};
+                        const api = {
+                            setTitle(t: string) { item.title = t; return api; },
+                            setIcon(i: string) { item.icon = i; return api; },
+                            onClick(fn: () => unknown) { item.click = fn; return api; },
+                        };
+                        cb(api);
+                        items.push(item);
+                        return menu;
+                    },
+                };
+                handler(menu, file, source, leaf);
+                return items;
+            };
+        }
+        const rootLeaves = (plugin: FloatingNotePlugin, leaves: WorkspaceLeaf[]) =>
+            (plugin.app.workspace as unknown as { iterateRootLeaves: jest.Mock })
+                .iterateRootLeaves.mockImplementation((cb: (leaf: WorkspaceLeaf) => void) => leaves.forEach(cb));
+        const activeView = (plugin: FloatingNotePlugin, leaf: WorkspaceLeaf | null) =>
+            (plugin.app.workspace as unknown as { getActiveViewOfType: jest.Mock })
+                .getActiveViewOfType.mockReturnValue(leaf ? { leaf } : null);
+
+        it("adds the item to a tab's menu and moves that tab", async () => {
+            const plugin = await setupPlugin();
+            const open = await fileMenu(plugin);
+            const leaf = mainLeaf();
+            const items = open((leaf.view as unknown as { file: TFile }).file, "tab-header", leaf);
+            expect(items).toEqual([expect.objectContaining({ title: "Open in floating window", icon: "sticky-note" })]);
+            void items[0].click?.();
+            expect(workspace(plugin).moveLeafToPopout).toHaveBeenCalledWith(leaf, expect.anything());
+        });
+
+        it("adds nothing for a tab in a sidebar or another window, or for a folder", async () => {
+            const plugin = await setupPlugin();
+            const open = await fileMenu(plugin);
+            const sidebar = mainLeaf();
+            (sidebar.getRoot as jest.Mock).mockReturnValue({ kind: "sidebar" });
+            expect(open((sidebar.view as unknown as { file: TFile }).file, "tab-header", sidebar)).toEqual([]);
+            expect(open(mkTFolder("Notes"), "file-explorer-context-menu")).toEqual([]);
+        });
+
+        it("moves the active tab when the file is open in several main-window tabs", async () => {
+            const plugin = await setupPlugin();
+            const open = await fileMenu(plugin);
+            const first = mainLeaf("Notes/Agenda.md");
+            const second = mainLeaf("Notes/Agenda.md");
+            (second.view as unknown as { file: TFile }).file = (first.view as unknown as { file: TFile }).file;
+            rootLeaves(plugin, [first, second]);
+            activeView(plugin, second);
+            const items = open((first.view as unknown as { file: TFile }).file, "file-explorer-context-menu");
+            await items[0].click?.();
+            expect(workspace(plugin).moveLeafToPopout).toHaveBeenCalledWith(second, expect.anything());
+        });
+
+        it("moves the first main-window tab showing the file when the active tab shows another", async () => {
+            const plugin = await setupPlugin();
+            const open = await fileMenu(plugin);
+            const other = mainLeaf("Notes/Other.md");
+            const agenda = mainLeaf("Notes/Agenda.md");
+            rootLeaves(plugin, [other, agenda]);
+            activeView(plugin, other);
+            const items = open((agenda.view as unknown as { file: TFile }).file, "file-explorer-context-menu");
+            await items[0].click?.();
+            expect(workspace(plugin).moveLeafToPopout).toHaveBeenCalledWith(agenda, expect.anything());
+        });
+
+        it("opens a new floating window when the file isn't open in the main window", async () => {
+            const plugin = await setupPlugin();
+            const open = await fileMenu(plugin);
+            const floating = mainLeaf("Notes/Agenda.md");
+            (floating.getRoot as jest.Mock).mockReturnValue({ kind: "popout" });
+            rootLeaves(plugin, [floating]);
+            const file = (floating.view as unknown as { file: TFile }).file;
+            const items = open(file, "file-explorer-context-menu");
+            await items[0].click?.();
+            expect(workspace(plugin).moveLeafToPopout).not.toHaveBeenCalled();
+            expect(workspace(plugin).openPopoutLeaf).toHaveBeenCalledWith({ size: { width: 600, height: 700 }, x: 2900, y: 350 });
+            const popout = workspace(plugin).openPopoutLeaf.mock.results[0].value as WorkspaceLeaf;
+            expect(popout.openFile).toHaveBeenCalledWith(file, expect.anything());
         });
     });
 

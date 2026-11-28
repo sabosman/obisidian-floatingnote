@@ -159,6 +159,13 @@ var FloatingNotePlugin = class extends import_obsidian.Plugin {
         return true;
       }
     });
+    this.registerEvent(this.app.workspace.on("file-menu", (menu, file, _source, leaf) => {
+      if (!(file instanceof import_obsidian.TFile))
+        return;
+      if (leaf && !this.canFloat(leaf))
+        return;
+      menu.addItem((item) => item.setTitle("Open in floating window").setIcon("sticky-note").onClick(() => leaf ? this.floatLeaf(leaf) : this.floatFile(file)));
+    }));
     this.app.workspace.onLayoutReady(() => this.refreshTemplateCommands());
     const refreshIfTemplate = (...paths) => {
       if (paths.some((path) => this.isInTemplatesFolder(path)))
@@ -425,6 +432,30 @@ var FloatingNotePlugin = class extends import_obsidian.Plugin {
     }
     this.finishFloating(leaf, false);
     return true;
+  }
+  /**
+   * File explorer: move the main-window tab showing `file` (the active one first), or open
+   * the file in a new floating window when no main-window tab shows it.
+   */
+  async floatFile(file) {
+    var _a;
+    const shows = (leaf) => {
+      var _a2;
+      return this.canFloat(leaf) && ((_a2 = leaf.view.file) == null ? void 0 : _a2.path) === file.path;
+    };
+    let target = null;
+    const active = (_a = this.app.workspace.getActiveViewOfType(import_obsidian.FileView)) == null ? void 0 : _a.leaf;
+    if (shows(active))
+      target = active;
+    else
+      this.app.workspace.iterateRootLeaves((leaf) => {
+        if (!target && shows(leaf))
+          target = leaf;
+      });
+    if (target)
+      this.floatLeaf(target);
+    else
+      await this.openFileInPopout(file);
   }
   /**
    * Focus the floating note and, once Electron has the window, apply the window settings.

@@ -20,6 +20,15 @@ Desktop only. The Dock and taskbar menu works on Mac and Windows.
 2. Use the command palette (Cmd/Ctrl + P) and search for "Floating Quick Note" to open a new one.
 3. You can also set up a keyboard shortcut in the Obsidian settings if you use it often.
 
+### Float a note you already have
+
+Keep an agenda, a checklist or a talk script on top of your other apps:
+
+- Run **Open current note in floating window** from the command palette (it can have a hotkey too), or
+- Right-click a tab or a file in the file explorer and choose **Open in floating window**.
+
+The tab moves out of the main window into a floating one, with the same size and transparency as a new quick note. Closing the floating window closes the note. Use Obsidian's own "Move to main window" to bring it back.
+
 ## Templates
 
 1. Create a folder for your templates, for example `Templates/Floating`, and add a note for each kind of floating note you use (say `Meeting` and `Quick to-do`).

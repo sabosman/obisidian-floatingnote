@@ -257,6 +257,16 @@ export default class FloatingNotePlugin extends Plugin {
       },
     });
 
+    // Right-click a tab or a file → "Open in floating window"
+    this.registerEvent(this.app.workspace.on("file-menu", (menu, file, _source, leaf) => {
+      if (!(file instanceof TFile)) return;
+      if (leaf && !this.canFloat(leaf)) return;
+      menu.addItem(item => item
+        .setTitle("Open in floating window")
+        .setIcon("sticky-note")
+        .onClick(() => leaf ? this.floatLeaf(leaf) : this.floatFile(file)));
+    }));
+
     this.app.workspace.onLayoutReady(() => this.refreshTemplateCommands());
     const refreshIfTemplate = (...paths: string[]) => {
       if (paths.some(path => this.isInTemplatesFolder(path))) this.refreshTemplateCommands();
@@ -541,6 +551,21 @@ export default class FloatingNotePlugin extends Plugin {
     }
     this.finishFloating(leaf, false);
     return true;
+  }
+
+  /**
+   * File explorer: move the main-window tab showing `file` (the active one first), or open
+   * the file in a new floating window when no main-window tab shows it.
+   */
+  async floatFile(file: TFile) {
+    const shows = (leaf: WorkspaceLeaf | null | undefined): leaf is WorkspaceLeaf =>
+      this.canFloat(leaf) && (leaf.view as FileView).file?.path === file.path;
+    let target: WorkspaceLeaf | null = null;
+    const active = this.app.workspace.getActiveViewOfType(FileView)?.leaf;
+    if (shows(active)) target = active;
+    else this.app.workspace.iterateRootLeaves(leaf => { if (!target && shows(leaf)) target = leaf; });
+    if (target) this.floatLeaf(target);
+    else await this.openFileInPopout(file);
   }
 
   /**
