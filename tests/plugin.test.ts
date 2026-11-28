@@ -5,7 +5,7 @@
  * run in plain Node without any browser or Obsidian runtime.
  */
 
-import { App, FuzzySuggestModal, Notice, Platform, TFile, TFolder } from "obsidian";
+import { App, FuzzySuggestModal, Notice, Platform, TFile, TFolder, WorkspaceLeaf } from "obsidian";
 import { remote, mockWin } from "../__mocks__/electron";
 import { BrowserWindow as remoteBrowserWindow, mockRemoteWin } from "../__mocks__/electronRemote";
 
@@ -1508,5 +1508,84 @@ describe("template list last-used hint", () => {
     it("keeps search on the template name only", async () => {
         const { modal } = await openList("file:Templates/Meeting.md");
         expect(modal.getItemText(modal.getItems()[0])).toBe("Meeting");
+    });
+});
+
+
+// ── Float an existing note ────────────────────────────────────────────────
+
+describe("float an existing note", () => {
+    const secondScreen = { workArea: { x: 1920, y: 0, width: 2560, height: 1400 } };
+    beforeEach(() => {
+        jest.useFakeTimers();
+        jest.clearAllMocks();
+        (Notice as unknown as { messages: string[] }).messages = [];
+        (remote as { screen?: unknown }).screen = {
+            getCursorScreenPoint: () => ({ x: 2500, y: 300 }),
+            getDisplayNearestPoint: () => secondScreen,
+        };
+    });
+    afterEach(() => {
+        delete (remote as { screen?: unknown }).screen;
+        jest.useRealTimers();
+    });
+
+    async function setupPlugin() {
+        const plugin = makePlugin();
+        await plugin.loadSettings();
+        plugin.settings.windowWidth = 600;
+        plugin.settings.windowHeight = 700;
+        return plugin;
+    }
+    function mainLeaf(path = "Notes/Agenda.md"): WorkspaceLeaf {
+        const leaf = new WorkspaceLeaf();
+        (leaf.view as unknown as { file: TFile | null }).file = mkTFile(path);
+        return leaf;
+    }
+    const workspace = (plugin: FloatingNotePlugin) =>
+        plugin.app.workspace as unknown as { moveLeafToPopout: jest.Mock; openPopoutLeaf: jest.Mock };
+
+    it("moves a main-window tab into a floating window with the note settings", async () => {
+        const plugin = await setupPlugin();
+        const leaf = mainLeaf();
+        expect(plugin.floatLeaf(leaf)).toBe(true);
+        expect(workspace(plugin).moveLeafToPopout).toHaveBeenCalledWith(leaf,
+            { size: { width: 600, height: 700 }, x: 2900, y: 350 });
+        jest.advanceTimersByTime(200);
+        expect(mockWin.setAlwaysOnTop).toHaveBeenCalledWith(true, "floating");
+    });
+
+    it("only floats tabs in the main window's main area that show a file", async () => {
+        const plugin = await setupPlugin();
+        const elsewhere = mainLeaf();
+        (elsewhere.getRoot as jest.Mock).mockReturnValue({ kind: "sidebar or popout" });
+        const empty = new WorkspaceLeaf();
+        expect(plugin.canFloat(elsewhere)).toBe(false);
+        expect(plugin.canFloat(empty)).toBe(false);
+        expect(plugin.canFloat(null)).toBe(false);
+        expect(plugin.floatLeaf(elsewhere)).toBe(false);
+        expect(plugin.floatLeaf(empty)).toBe(false);
+        expect(workspace(plugin).moveLeafToPopout).not.toHaveBeenCalled();
+        expect(plugin.canFloat(mainLeaf())).toBe(true);
+    });
+
+    it("keeps the cursor where it was in a moved note", async () => {
+        const plugin = await setupPlugin();
+        const leaf = mainLeaf();
+        plugin.floatLeaf(leaf);
+        jest.advanceTimersByTime(200);
+        const editor = (leaf.view as unknown as { editor: { setCursor: jest.Mock; focus: jest.Mock } }).editor;
+        expect(editor.setCursor).not.toHaveBeenCalled();
+        expect(editor.focus).toHaveBeenCalled();
+    });
+
+    it("shows a notice and leaves the tab when moving fails", async () => {
+        const plugin = await setupPlugin();
+        workspace(plugin).moveLeafToPopout.mockImplementation(() => { throw new Error("no popouts"); });
+        expect(plugin.floatLeaf(mainLeaf())).toBe(false);
+        expect((Notice as unknown as { messages: string[] }).messages)
+            .toContain("Could not open this note in a floating window.");
+        jest.advanceTimersByTime(200);
+        expect(mockWin.setAlwaysOnTop).not.toHaveBeenCalled();
     });
 });

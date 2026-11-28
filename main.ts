@@ -1,5 +1,6 @@
 import {
   App,
+  FileView,
   type FuzzyMatch,
   FuzzySuggestModal,
   MarkdownView,
@@ -496,22 +497,53 @@ export default class FloatingNotePlugin extends Plugin {
     }
   }
 
-  private async openFileInPopout(file: TFile) {
-    // Open a new popout (detached) window
+  /** Size and screen position for a floating window, from the settings. */
+  private floatingWindowData() {
     const width = this.settings.windowWidth;
     const height = this.settings.windowHeight;
-    const leaf = this.app.workspace.openPopoutLeaf({
-      size: { width, height },
-      ...this.popoutPosition(width, height),
-    });
+    return { size: { width, height }, ...this.popoutPosition(width, height) };
+  }
 
+  private async openFileInPopout(file: TFile) {
+    // Open a new popout (detached) window
+    const leaf = this.app.workspace.openPopoutLeaf(this.floatingWindowData());
     await leaf.openFile(file, { active: true, state: { mode: "source" } });
+    this.finishFloating(leaf, true);
+  }
+
+  /** True for a tab in the main window's main area that shows a file (not a sidebar or another window). */
+  canFloat(leaf: WorkspaceLeaf | null | undefined): leaf is WorkspaceLeaf {
+    if (!leaf || leaf.getRoot() !== this.app.workspace.rootSplit) return false;
+    return leaf.view instanceof FileView && leaf.view.file !== null;
+  }
+
+  /** Move a main-window tab into a floating window. Returns whether it moved. */
+  floatLeaf(leaf: WorkspaceLeaf): boolean {
+    if (!this.canFloat(leaf)) return false;
+    try {
+      this.app.workspace.moveLeafToPopout(leaf, this.floatingWindowData());
+    } catch (err) {
+      new Notice("Could not open this note in a floating window.");
+      console.error("FloatingNote: could not move the tab to a floating window", err);
+      return false;
+    }
+    this.finishFloating(leaf, false);
+    return true;
+  }
+
+  /**
+   * Focus the floating note and, once Electron has the window, apply the window settings.
+   * `cursorToEnd` is for new notes; a moved note keeps its cursor.
+   */
+  private finishFloating(leaf: WorkspaceLeaf, cursorToEnd: boolean) {
     const view = leaf.view;
     if (view instanceof MarkdownView) {
       this.app.workspace.setActiveLeaf(leaf, { focus: true });
       view.containerEl.ownerDocument.defaultView?.focus();
-      const line = view.editor.lastLine();
-      view.editor.setCursor({ line, ch: view.editor.getLine(line).length });
+      if (cursorToEnd) {
+        const line = view.editor.lastLine();
+        view.editor.setCursor({ line, ch: view.editor.getLine(line).length });
+      }
       view.editor.focus();
     }
 

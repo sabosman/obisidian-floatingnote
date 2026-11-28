@@ -57,7 +57,14 @@ export class Notice {
 }
 
 // ── WorkspaceLeaf stub ────────────────────────────────────────────────────
-export class MarkdownView {
+// ── Views and leaves ──────────────────────────────────────────────────────
+/** The main window's main area; leaves report it from getRoot() unless a test says otherwise. */
+export const ROOT_SPLIT = { kind: "rootSplit" };
+
+export class FileView {
+        file: TFile | null = null;
+}
+export class MarkdownView extends FileView {
         editor = {
             lastLine: jest.fn().mockReturnValue(2),
             getLine: jest.fn().mockReturnValue("Existing text"),
@@ -75,8 +82,9 @@ export class MarkdownView {
         };
 }
 export class WorkspaceLeaf {
-    view = new MarkdownView();
+    view: FileView = new MarkdownView();
     openFile = jest.fn().mockResolvedValue(undefined);
+    getRoot = jest.fn((): unknown => ROOT_SPLIT);
 }
 
 // ── App stub ──────────────────────────────────────────────────────────────
@@ -85,6 +93,8 @@ export class App {
         setActiveLeaf: jest.fn(),
         onLayoutReady: jest.fn((cb: () => void) => cb()),
         openPopoutLeaf: jest.fn().mockReturnValue(new WorkspaceLeaf()),
+        rootSplit: ROOT_SPLIT,
+        moveLeafToPopout: jest.fn(),
     };
     vault = {
         getAbstractFileByPath: jest.fn().mockReturnValue(null),
