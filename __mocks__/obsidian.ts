@@ -95,6 +95,7 @@ export class App {
         openPopoutLeaf: jest.fn().mockReturnValue(new WorkspaceLeaf()),
         rootSplit: ROOT_SPLIT,
         moveLeafToPopout: jest.fn(),
+        getActiveViewOfType: jest.fn((): unknown => null),
     };
     vault = {
         getAbstractFileByPath: jest.fn().mockReturnValue(null),

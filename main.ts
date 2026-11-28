@@ -245,6 +245,18 @@ export default class FloatingNotePlugin extends Plugin {
       callback: () => void this.openNoteFromTemplate(BLANK_TEMPLATE),
     });
     // The vault index is only complete once the layout is ready.
+    // Command: move the tab you're in out of the main window into a floating window
+    this.addCommand({
+      id: "float-current-note",
+      name: "Open current note in floating window",
+      checkCallback: (checking: boolean) => {
+        const leaf = this.app.workspace.getActiveViewOfType(FileView)?.leaf;
+        if (!this.canFloat(leaf)) return false;
+        if (!checking) this.floatLeaf(leaf);
+        return true;
+      },
+    });
+
     this.app.workspace.onLayoutReady(() => this.refreshTemplateCommands());
     const refreshIfTemplate = (...paths: string[]) => {
       if (paths.some(path => this.isInTemplatesFolder(path))) this.refreshTemplateCommands();

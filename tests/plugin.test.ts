@@ -1579,6 +1579,44 @@ describe("float an existing note", () => {
         expect(editor.focus).toHaveBeenCalled();
     });
 
+    describe("command", () => {
+        async function command(plugin: FloatingNotePlugin) {
+            await plugin.onload();
+            const calls = (plugin.addCommand as unknown as jest.Mock).mock.calls as Array<[{ id: string; name: string; checkCallback?: (checking: boolean) => boolean }]>;
+            const cmd = calls.map(c => c[0]).find(c => c.id === "float-current-note");
+            if (!cmd?.checkCallback) throw new Error("float-current-note with a checkCallback not registered");
+            return cmd as { name: string; checkCallback: (checking: boolean) => boolean };
+        }
+        const activeView = (plugin: FloatingNotePlugin, leaf: WorkspaceLeaf | null) =>
+            (plugin.app.workspace as unknown as { getActiveViewOfType: jest.Mock })
+                .getActiveViewOfType.mockReturnValue(leaf ? { leaf } : null);
+
+        it("floats the tab you're in", async () => {
+            const plugin = await setupPlugin();
+            const cmd = await command(plugin);
+            expect(cmd.name).toBe("Open current note in floating window");
+            const leaf = mainLeaf();
+            activeView(plugin, leaf);
+            expect(cmd.checkCallback(true)).toBe(true);
+            expect(workspace(plugin).moveLeafToPopout).not.toHaveBeenCalled();
+            cmd.checkCallback(false);
+            expect(workspace(plugin).moveLeafToPopout).toHaveBeenCalledWith(leaf, expect.anything());
+        });
+
+        it("isn't available in a floating window or without a file", async () => {
+            const plugin = await setupPlugin();
+            const cmd = await command(plugin);
+            const floating = mainLeaf();
+            (floating.getRoot as jest.Mock).mockReturnValue({ kind: "popout" });
+            activeView(plugin, floating);
+            expect(cmd.checkCallback(true)).toBe(false);
+            activeView(plugin, null);
+            expect(cmd.checkCallback(true)).toBe(false);
+            expect(cmd.checkCallback(false)).toBe(false);
+            expect(workspace(plugin).moveLeafToPopout).not.toHaveBeenCalled();
+        });
+    });
+
     it("shows a notice and leaves the tab when moving fails", async () => {
         const plugin = await setupPlugin();
         workspace(plugin).moveLeafToPopout.mockImplementation(() => { throw new Error("no popouts"); });

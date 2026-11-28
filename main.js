@@ -146,6 +146,19 @@ var FloatingNotePlugin = class extends import_obsidian.Plugin {
       name: "New Blank note",
       callback: () => void this.openNoteFromTemplate(BLANK_TEMPLATE)
     });
+    this.addCommand({
+      id: "float-current-note",
+      name: "Open current note in floating window",
+      checkCallback: (checking) => {
+        var _a;
+        const leaf = (_a = this.app.workspace.getActiveViewOfType(import_obsidian.FileView)) == null ? void 0 : _a.leaf;
+        if (!this.canFloat(leaf))
+          return false;
+        if (!checking)
+          this.floatLeaf(leaf);
+        return true;
+      }
+    });
     this.app.workspace.onLayoutReady(() => this.refreshTemplateCommands());
     const refreshIfTemplate = (...paths) => {
       if (paths.some((path) => this.isInTemplatesFolder(path)))
