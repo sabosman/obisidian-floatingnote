@@ -9,6 +9,7 @@
 - Always within reach with one click on the sidebar button, a hotkey, or right-click Obsidian's icon in the Dock or taskbar.
 - Pick a template: meeting notes, a quick to-do, or a blank page for ideas. The one you used last is at the top.
 - Set its size and transparency. It floats above your other apps until you close it.
+- Float a note you already have, like an agenda or a checklist, and move it back when you're done.
 - Works with your tools. Open notes from Shortcuts, Raycast, Alfred or a Stream Deck with an `obsidian://` link.
 - Every note is a normal file in your vault, named after its template and the time.
 
@@ -20,6 +21,8 @@ Desktop only. The Dock and taskbar menu works on Mac and Windows.
 2. Use the command palette (Cmd/Ctrl + P) and search for "Floating Quick Note" to open a new one.
 3. You can also set up a keyboard shortcut in the Obsidian settings if you use it often.
 
+A floating note opens on the screen your mouse is on.
+
 ### Float a note you already have
 
 Keep an agenda, a checklist or a talk script on top of your other apps:
@@ -28,6 +31,19 @@ Keep an agenda, a checklist or a talk script on top of your other apps:
 - Right-click a tab or a file in the file explorer and choose **Open in floating window**.
 
 The tab moves out of the main window into a floating one, with the same size and transparency as a new quick note. Closing the floating window closes the note. To bring it back, run **Move floating note to main window** or right-click its tab and choose **Move to main window**.
+
+### Commands
+
+All commands are in the command palette under "Floating Quick Note", and each one can have a hotkey:
+
+| Command | What it does |
+|---|---|
+| Open new note | Same as the sidebar button: a Default note, or the template list once a templates folder is set |
+| New Default note, New Blank note | A new note from that built-in, without the list |
+| New *template* note | A new note from one of your templates, for example "New Meeting note" |
+| Open today's quick note (floating) | Today's note, reused all day |
+| Open current note in floating window | Moves the tab you're in into a floating window |
+| Move floating note to main window | Moves the floating tab you're in back into the main window |
 
 ## Templates
 
@@ -90,14 +106,15 @@ Add `&vault=My%20Vault` to pick a vault when you have several. Use `%20` for spa
 
 ## Settings
 
-You can find the settings for this plugin under **Settings -> Floating Quick Note**. Here you can change:
+You can find the settings for this plugin under **Settings → Floating Quick Note**:
 
-- **Notes folder**: Where your quick notes are stored.
-- **Templates folder**: The folder with your templates (see above). It must be different from the notes folder.
-- **Title format**: How the notes are named.
-- **Default content**: What text should be in a new note by default.
-- **Always on top**: Whether the window should stay above other apps.
-- **Window size and opacity**: Adjust how big and how transparent the window is.
+- **Notes folder**: where your quick notes are saved.
+- **Templates folder**: the folder with your templates (see above). It must be different from the notes folder.
+- **New note title format**: how Default and Blank notes are named. Notes from your own templates are named after the template.
+- **Default note content**: the text of the Default template.
+- **Always on top**: whether floating windows stay above other apps.
+- **Window width, height and opacity**: how big and how transparent floating windows are. These also apply to notes you float from a tab.
+- **Dock and taskbar menu**: which entries appear when you right-click Obsidian's icon (see above).
 
 ## Installation
 
