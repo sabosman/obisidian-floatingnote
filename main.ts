@@ -258,12 +258,31 @@ export default class FloatingNotePlugin extends Plugin {
       },
     });
 
-    // Right-click a tab or a file → "Open in floating window"
+    // Command: move the floating tab you're in back into the main window
+    this.addCommand({
+      id: "unfloat-current-note",
+      name: "Move floating note to main window",
+      checkCallback: (checking: boolean) => {
+        const leaf = this.app.workspace.getActiveViewOfType(FileView)?.leaf;
+        if (!this.canUnfloat(leaf)) return false;
+        if (!checking) void this.unfloatLeaf(leaf);
+        return true;
+      },
+    });
+
+    // Right-click a tab or a file → "Open in floating window" (or "Move to main window" in a separate window)
     this.registerEvent(this.app.workspace.on("file-menu", (menu, file, _source, leaf) => {
       if (!(file instanceof TFile)) return;
       // A leaf is "this tab" only when it shows the file: a local graph passes its own leaf
       // for the node you clicked, and that node's note is what should float.
       const tab = leaf && leaf.view instanceof FileView && leaf.view.file?.path === file.path ? leaf : null;
+      if (tab && this.canUnfloat(tab)) {
+        menu.addItem(item => item
+          .setTitle("Move to main window")
+          .setIcon("app-window")
+          .onClick(() => this.unfloatLeaf(tab)));
+        return;
+      }
       if (tab && !this.canFloat(tab)) return;
       menu.addItem(item => item
         .setTitle("Open in floating window")

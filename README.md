@@ -27,7 +27,7 @@ Keep an agenda, a checklist or a talk script on top of your other apps:
 - Run **Open current note in floating window** from the command palette (it can have a hotkey too), or
 - Right-click a tab or a file in the file explorer and choose **Open in floating window**.
 
-The tab moves out of the main window into a floating one, with the same size and transparency as a new quick note. Closing the floating window closes the note. Use Obsidian's own "Move to main window" to bring it back.
+The tab moves out of the main window into a floating one, with the same size and transparency as a new quick note. Closing the floating window closes the note. To bring it back, run **Move floating note to main window** or right-click its tab and choose **Move to main window**.
 
 ## Templates
 

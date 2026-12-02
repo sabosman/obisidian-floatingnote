@@ -159,11 +159,28 @@ var FloatingNotePlugin = class extends import_obsidian.Plugin {
         return true;
       }
     });
+    this.addCommand({
+      id: "unfloat-current-note",
+      name: "Move floating note to main window",
+      checkCallback: (checking) => {
+        var _a;
+        const leaf = (_a = this.app.workspace.getActiveViewOfType(import_obsidian.FileView)) == null ? void 0 : _a.leaf;
+        if (!this.canUnfloat(leaf))
+          return false;
+        if (!checking)
+          void this.unfloatLeaf(leaf);
+        return true;
+      }
+    });
     this.registerEvent(this.app.workspace.on("file-menu", (menu, file, _source, leaf) => {
       var _a;
       if (!(file instanceof import_obsidian.TFile))
         return;
       const tab = leaf && leaf.view instanceof import_obsidian.FileView && ((_a = leaf.view.file) == null ? void 0 : _a.path) === file.path ? leaf : null;
+      if (tab && this.canUnfloat(tab)) {
+        menu.addItem((item) => item.setTitle("Move to main window").setIcon("app-window").onClick(() => this.unfloatLeaf(tab)));
+        return;
+      }
       if (tab && !this.canFloat(tab))
         return;
       menu.addItem((item) => item.setTitle("Open in floating window").setIcon("sticky-note").onClick(() => tab ? this.floatLeaf(tab) : this.floatFile(file)));

@@ -1668,7 +1668,7 @@ describe("float an existing note", () => {
             const plugin = await setupPlugin();
             const open = await fileMenu(plugin);
             const sidebar = mainLeaf();
-            (sidebar.getRoot as jest.Mock).mockReturnValue({ kind: "sidebar" });
+            (sidebar.getRoot as jest.Mock).mockReturnValue((plugin.app.workspace as unknown as { leftSplit: unknown }).leftSplit);
             expect(open((sidebar.view as unknown as { file: TFile }).file, "tab-header", sidebar)).toEqual([]);
             expect(open(mkTFolder("Notes"), "file-explorer-context-menu")).toEqual([]);
         });
@@ -1827,6 +1827,81 @@ describe("move to main window", () => {
         expect(floating.detach).not.toHaveBeenCalled();
         expect(created.detach).toHaveBeenCalled();
         expect((Notice as unknown as { messages: string[] }).messages).toContain("Could not move this note to the main window.");
+    });
+
+    describe("command and tab menu", () => {
+        type Item = { title?: string; click?: () => unknown };
+        async function loaded() {
+            const plugin = await setupPlugin();
+            await plugin.onload();
+            return plugin;
+        }
+        function command(plugin: FloatingNotePlugin) {
+            const calls = (plugin.addCommand as unknown as jest.Mock).mock.calls as Array<[{ id: string; name: string; checkCallback?: (c: boolean) => boolean }]>;
+            const cmd = calls.map(c => c[0]).find(c => c.id === "unfloat-current-note");
+            if (!cmd?.checkCallback) throw new Error("unfloat-current-note with a checkCallback not registered");
+            return cmd as { name: string; checkCallback: (c: boolean) => boolean };
+        }
+        function menuFor(plugin: FloatingNotePlugin, file: unknown, source: string, leaf?: WorkspaceLeaf): Item[] {
+            const on = (plugin.app.workspace as unknown as { on: jest.Mock }).on;
+            const handler = on.mock.calls.find(c => c[0] === "file-menu")?.[1] as (m: unknown, f: unknown, s: string, l?: WorkspaceLeaf) => void;
+            const items: Item[] = [];
+            const menu = {
+                addItem(cb: (item: unknown) => void) {
+                    const item: Item = {};
+                    const api = {
+                        setTitle(t: string) { item.title = t; return api; },
+                        setIcon() { return api; },
+                        onClick(fn: () => unknown) { item.click = fn; return api; },
+                    };
+                    cb(api);
+                    items.push(item);
+                    return menu;
+                },
+            };
+            handler(menu, file, source, leaf);
+            return items;
+        }
+        const activeView = (plugin: FloatingNotePlugin, leaf: WorkspaceLeaf | null) =>
+            (plugin.app.workspace as unknown as { getActiveViewOfType: jest.Mock })
+                .getActiveViewOfType.mockReturnValue(leaf ? { leaf } : null);
+
+        it("moves the floating tab you're in back with the command", async () => {
+            const plugin = await loaded();
+            const cmd = command(plugin);
+            expect(cmd.name).toBe("Move floating note to main window");
+            const floating = fileLeaf(POPOUT);
+            activeView(plugin, floating);
+            expect(cmd.checkCallback(true)).toBe(true);
+            expect(ws(plugin).createLeafInParent).not.toHaveBeenCalled();
+            cmd.checkCallback(false);
+            await Promise.resolve();
+            expect(ws(plugin).createLeafInParent).toHaveBeenCalled();
+        });
+
+        it("doesn't offer the command in the main window", async () => {
+            const plugin = await loaded();
+            activeView(plugin, fileLeaf(ws(plugin).rootSplit));
+            expect(command(plugin).checkCallback(true)).toBe(false);
+            activeView(plugin, null);
+            expect(command(plugin).checkCallback(true)).toBe(false);
+        });
+
+        it("offers only \"Move to main window\" on a tab in a separate window", async () => {
+            const plugin = await loaded();
+            const floating = fileLeaf(POPOUT);
+            const items = menuFor(plugin, (floating.view as unknown as { file: TFile }).file, "tab-header", floating);
+            expect(items.map(i => i.title)).toEqual(["Move to main window"]);
+            await items[0].click?.();
+            expect(floating.detach).toHaveBeenCalled();
+        });
+
+        it("offers no move back on a graph node inside a floating window", async () => {
+            const plugin = await loaded();
+            const graph = fileLeaf(POPOUT, "Notes/Hub.md");
+            const items = menuFor(plugin, mkTFile("Notes/Agenda.md"), "graph-context-menu", graph);
+            expect(items.map(i => i.title)).not.toContain("Move to main window");
+        });
     });
 
     it("only moves file tabs that are in a separate window", async () => {
