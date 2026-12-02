@@ -318,7 +318,13 @@ export default class FloatingNotePlugin extends Plugin {
         .onClick(() => tab ? this.floatLeaf(tab) : this.floatFile(file)));
     }));
 
-    this.app.workspace.onLayoutReady(() => this.refreshTemplateCommands());
+    // The see-through button follows notes into and out of separate windows.
+    this.registerEvent(this.app.workspace.on("layout-change", () => this.syncWindowButtons()));
+
+    this.app.workspace.onLayoutReady(() => {
+      this.refreshTemplateCommands();
+      this.syncWindowButtons();
+    });
     const refreshIfTemplate = (...paths: string[]) => {
       if (paths.some(path => this.isInTemplatesFolder(path))) this.refreshTemplateCommands();
     };
@@ -475,6 +481,29 @@ export default class FloatingNotePlugin extends Plugin {
 
   onunload() {
     this.clearAppMenu();
+    for (const button of this.windowButtons.values()) button.remove();
+    this.windowButtons.clear();
+  }
+
+  /** Eye buttons this plugin added, by the view they sit on. */
+  private windowButtons = new Map<FileView, HTMLElement>();
+
+  /** Keep one eye button on every note in a separate window, and none anywhere else. */
+  syncWindowButtons() {
+    const floating = new Set<FileView>();
+    this.app.workspace.iterateAllLeaves(leaf => {
+      if (!this.canUnfloat(leaf)) return;
+      const view = leaf.view as FileView;
+      floating.add(view);
+      if (!this.windowButtons.has(view)) {
+        this.windowButtons.set(view, view.addAction("eye", "Toggle see-through", () => this.toggleSeeThrough(leaf)));
+      }
+    });
+    for (const [view, button] of this.windowButtons) {
+      if (floating.has(view)) continue;
+      button.remove();
+      this.windowButtons.delete(view);
+    }
   }
 
   /** Handle obsidian://floating-quick-note links. `vault` is used by Obsidian itself for routing. */

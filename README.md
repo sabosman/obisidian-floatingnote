@@ -44,6 +44,12 @@ All commands are in the command palette under "Floating Quick Note", and each on
 | Open today's quick note (floating) | Today's note, reused all day |
 | Open current note in floating window | Moves the tab you're in into a floating window |
 | Move floating note to main window | Moves the floating tab you're in back into the main window |
+| Toggle see-through | Makes the floating window you're in see-through, or solid again |
+| Toggle always on top | Lets the floating window you're in go behind other apps, or brings it back on top |
+
+### See-through in a meeting
+
+Click the eye button at the top right of a floating note, or run **Toggle see-through**, to read what's behind the note. Click it again to make the note solid for typing. How see-through it gets is the **See-through level** setting. The change is just for that window: the next floating note opens the way your settings say. (Not available on Linux.)
 
 ## Templates
 
@@ -113,7 +119,8 @@ You can find the settings for this plugin under **Settings → Floating Quick No
 - **New note title format**: how Default and Blank notes are named. Notes from your own templates are named after the template.
 - **Default note content**: the text of the Default template.
 - **Always on top**: whether floating windows stay above other apps.
-- **Window width, height and opacity**: how big and how transparent floating windows are. These also apply to notes you float from a tab.
+- **Window width, height and opacity**: how big and how transparent floating windows are when they open. These also apply to notes you float from a tab.
+- **See-through level**: how see-through a window gets when you switch see-through on (see above).
 - **Dock and taskbar menu**: which entries appear when you right-click Obsidian's icon (see above).
 
 ## Installation

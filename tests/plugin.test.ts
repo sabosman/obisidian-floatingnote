@@ -949,8 +949,8 @@ describe("per-template commands", () => {
         vaultHandler(plugin, "delete")(mkTFile("Templates/New.md"));
         vaultHandler(plugin, "rename")(mkTFile("Elsewhere/New.md"), "Templates/New.md");
         expect(refresh).toHaveBeenCalledTimes(3);
-        // Three vault events plus the file-menu item.
-        expect(plugin.registerEvent).toHaveBeenCalledTimes(4);
+        // Three vault events plus the file-menu item and the layout-change sync.
+        expect(plugin.registerEvent).toHaveBeenCalledTimes(5);
     });
 
     it("saving settings (e.g. a new templates folder) triggers a refresh", async () => {
@@ -2042,6 +2042,69 @@ describe("window controls", () => {
         expect(onTop.checkCallback(true)).toBe(false);
         active(null);
         expect(seeThrough.checkCallback(true)).toBe(false);
+    });
+
+    describe("eye button", () => {
+        type Action = jest.Mock<{ remove: jest.Mock }, [string, string, () => unknown]>;
+        const actionOf = (leaf: WorkspaceLeaf) => (leaf.view as unknown as { addAction: Action }).addAction;
+        const allLeaves = (plugin: FloatingNotePlugin, leaves: WorkspaceLeaf[]) =>
+            (plugin.app.workspace as unknown as { iterateAllLeaves: jest.Mock })
+                .iterateAllLeaves.mockImplementation((cb: (leaf: WorkspaceLeaf) => void) => leaves.forEach(cb));
+        const rootSplit = (plugin: FloatingNotePlugin) => (plugin.app.workspace as unknown as { rootSplit: unknown }).rootSplit;
+        const leftSplit = (plugin: FloatingNotePlugin) => (plugin.app.workspace as unknown as { leftSplit: unknown }).leftSplit;
+
+        it("adds one eye button to notes in a separate window only", async () => {
+            const plugin = await setupPlugin();
+            const floating = floatingLeaf(fakeWindow());
+            const main = floatingLeaf(fakeWindow(), rootSplit(plugin));
+            const sidebar = floatingLeaf(fakeWindow(), leftSplit(plugin));
+            allLeaves(plugin, [floating, main, sidebar]);
+            plugin.syncWindowButtons();
+            plugin.syncWindowButtons();
+            expect(actionOf(floating)).toHaveBeenCalledTimes(1);
+            expect(actionOf(floating)).toHaveBeenCalledWith("eye", "Toggle see-through", expect.any(Function));
+            expect(actionOf(main)).not.toHaveBeenCalled();
+            expect(actionOf(sidebar)).not.toHaveBeenCalled();
+        });
+
+        it("toggles see-through for that note's window when clicked", async () => {
+            const plugin = await setupPlugin();
+            const win = fakeWindow(1);
+            const floating = floatingLeaf(win);
+            allLeaves(plugin, [floating]);
+            plugin.syncWindowButtons();
+            void actionOf(floating).mock.calls[0][2]();
+            expect(win.setOpacity).toHaveBeenCalledWith(0.5);
+        });
+
+        it("removes the button when the note moves back or closes", async () => {
+            const plugin = await setupPlugin();
+            const moving = floatingLeaf(fakeWindow());
+            const closing = floatingLeaf(fakeWindow());
+            allLeaves(plugin, [moving, closing]);
+            plugin.syncWindowButtons();
+            const movingButton = actionOf(moving).mock.results[0].value;
+            const closingButton = actionOf(closing).mock.results[0].value;
+            (moving.getRoot as jest.Mock).mockReturnValue(rootSplit(plugin));
+            allLeaves(plugin, [moving]);
+            plugin.syncWindowButtons();
+            expect(movingButton.remove).toHaveBeenCalled();
+            expect(closingButton.remove).toHaveBeenCalled();
+        });
+
+        it("syncs on layout changes and removes every button when the plugin turns off", async () => {
+            const plugin = await setupPlugin();
+            await plugin.onload();
+            const floating = floatingLeaf(fakeWindow());
+            allLeaves(plugin, [floating]);
+            const on = (plugin.app.workspace as unknown as { on: jest.Mock }).on;
+            const layoutChange = on.mock.calls.find(c => c[0] === "layout-change")?.[1] as (() => void) | undefined;
+            expect(layoutChange).toBeDefined();
+            layoutChange?.();
+            expect(actionOf(floating)).toHaveBeenCalledTimes(1);
+            plugin.onunload();
+            expect(actionOf(floating).mock.results[0].value.remove).toHaveBeenCalled();
+        });
     });
 
     it("loads the see-through level within 30–90 and defaults to 50", async () => {

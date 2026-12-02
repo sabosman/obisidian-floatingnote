@@ -125,6 +125,8 @@ var FloatingNotePlugin = class extends import_obsidian.Plugin {
     /** Folder-template command ids currently registered → the template path and command name. */
     this.templateCommands = /* @__PURE__ */ new Map();
     this.appMenuErrorLogged = false;
+    /** Eye buttons this plugin added, by the view they sit on. */
+    this.windowButtons = /* @__PURE__ */ new Map();
   }
   async onload() {
     await this.loadSettings();
@@ -202,7 +204,11 @@ var FloatingNotePlugin = class extends import_obsidian.Plugin {
         return;
       menu.addItem((item) => item.setTitle("Open in floating window").setIcon("sticky-note").onClick(() => tab ? this.floatLeaf(tab) : this.floatFile(file)));
     }));
-    this.app.workspace.onLayoutReady(() => this.refreshTemplateCommands());
+    this.registerEvent(this.app.workspace.on("layout-change", () => this.syncWindowButtons()));
+    this.app.workspace.onLayoutReady(() => {
+      this.refreshTemplateCommands();
+      this.syncWindowButtons();
+    });
     const refreshIfTemplate = (...paths) => {
       if (paths.some((path) => this.isInTemplatesFolder(path)))
         this.refreshTemplateCommands();
@@ -350,6 +356,28 @@ var FloatingNotePlugin = class extends import_obsidian.Plugin {
   }
   onunload() {
     this.clearAppMenu();
+    for (const button of this.windowButtons.values())
+      button.remove();
+    this.windowButtons.clear();
+  }
+  /** Keep one eye button on every note in a separate window, and none anywhere else. */
+  syncWindowButtons() {
+    const floating = /* @__PURE__ */ new Set();
+    this.app.workspace.iterateAllLeaves((leaf) => {
+      if (!this.canUnfloat(leaf))
+        return;
+      const view = leaf.view;
+      floating.add(view);
+      if (!this.windowButtons.has(view)) {
+        this.windowButtons.set(view, view.addAction("eye", "Toggle see-through", () => this.toggleSeeThrough(leaf)));
+      }
+    });
+    for (const [view, button] of this.windowButtons) {
+      if (floating.has(view))
+        continue;
+      button.remove();
+      this.windowButtons.delete(view);
+    }
   }
   /** Handle obsidian://floating-quick-note links. `vault` is used by Obsidian itself for routing. */
   handleLink(params) {

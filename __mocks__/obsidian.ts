@@ -65,6 +65,7 @@ export const RIGHT_SPLIT = { kind: "rightSplit" };
 
 export class FileView {
         file: TFile | null = null;
+        addAction = jest.fn((_icon: string, _title: string, _cb: () => unknown) => ({ remove: jest.fn() }));
         getViewType(): string { return "markdown"; }
 }
 export class MarkdownView extends FileView {
@@ -113,6 +114,7 @@ export class App {
         moveLeafToPopout: jest.fn(),
         getActiveViewOfType: jest.fn((): unknown => null),
         iterateRootLeaves: jest.fn(),
+        iterateAllLeaves: jest.fn(),
         on: jest.fn((name: string, cb: (...args: unknown[]) => void) => ({ name, cb })),
     };
     vault = {
