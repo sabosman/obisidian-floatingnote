@@ -595,14 +595,21 @@ export default class FloatingNotePlugin extends Plugin {
     const viewState = leaf.getViewState();
     const ephemeral: unknown = leaf.getEphemeralState();
     const last = workspace.getMostRecentLeaf(workspace.rootSplit);
-    // `children` isn't in the public types, but every split and tab group has it.
-    const parent = (last?.parent ?? workspace.rootSplit) as unknown as WorkspaceSplit & { children?: unknown[] };
-    const index = last ? (parent.children?.indexOf(last) ?? -1) + 1 : 0;
-    const target = workspace.createLeafInParent(parent, index);
+    // Floating the only note leaves an empty tab behind; reuse it like Obsidian's own new tabs do.
+    const reuse = last?.view.getViewType() === "empty";
+    let target: WorkspaceLeaf;
+    if (last && reuse) {
+      target = last;
+    } else {
+      // `children` isn't in the public types, but every split and tab group has it.
+      const parent = (last?.parent ?? workspace.rootSplit) as unknown as WorkspaceSplit & { children?: unknown[] };
+      const index = last ? (parent.children?.indexOf(last) ?? -1) + 1 : 0;
+      target = workspace.createLeafInParent(parent, index);
+    }
     try {
       await target.setViewState({ ...viewState, active: true }, ephemeral);
     } catch (err) {
-      target.detach();
+      if (!reuse) target.detach();
       new Notice("Could not move this note to the main window.");
       console.error("FloatingNote: could not move the tab to the main window", err);
       return false;

@@ -65,6 +65,7 @@ export const RIGHT_SPLIT = { kind: "rightSplit" };
 
 export class FileView {
         file: TFile | null = null;
+        getViewType(): string { return "markdown"; }
 }
 export class MarkdownView extends FileView {
         editor = {

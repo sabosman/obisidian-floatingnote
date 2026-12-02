@@ -474,13 +474,20 @@ var FloatingNotePlugin = class extends import_obsidian.Plugin {
     const viewState = leaf.getViewState();
     const ephemeral = leaf.getEphemeralState();
     const last = workspace.getMostRecentLeaf(workspace.rootSplit);
-    const parent = (_a = last == null ? void 0 : last.parent) != null ? _a : workspace.rootSplit;
-    const index = last ? ((_c = (_b = parent.children) == null ? void 0 : _b.indexOf(last)) != null ? _c : -1) + 1 : 0;
-    const target = workspace.createLeafInParent(parent, index);
+    const reuse = (last == null ? void 0 : last.view.getViewType()) === "empty";
+    let target;
+    if (last && reuse) {
+      target = last;
+    } else {
+      const parent = (_a = last == null ? void 0 : last.parent) != null ? _a : workspace.rootSplit;
+      const index = last ? ((_c = (_b = parent.children) == null ? void 0 : _b.indexOf(last)) != null ? _c : -1) + 1 : 0;
+      target = workspace.createLeafInParent(parent, index);
+    }
     try {
       await target.setViewState({ ...viewState, active: true }, ephemeral);
     } catch (err) {
-      target.detach();
+      if (!reuse)
+        target.detach();
       new import_obsidian.Notice("Could not move this note to the main window.");
       console.error("FloatingNote: could not move the tab to the main window", err);
       return false;

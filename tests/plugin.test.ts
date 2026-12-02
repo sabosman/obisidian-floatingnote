@@ -1811,6 +1811,30 @@ describe("move to main window", () => {
         expect(ws(plugin).revealLeaf).toHaveBeenCalledWith(created);
     });
 
+    it("reuses an empty main-window tab instead of adding one next to it", async () => {
+        const plugin = await setupPlugin();
+        const empty = new WorkspaceLeaf();
+        empty.view = { getViewType: () => "empty" } as never;
+        ws(plugin).getMostRecentLeaf.mockReturnValue(empty);
+        const floating = fileLeaf(POPOUT);
+        expect(await plugin.unfloatLeaf(floating)).toBe(true);
+        expect(ws(plugin).createLeafInParent).not.toHaveBeenCalled();
+        expect(empty.setViewState).toHaveBeenCalled();
+        expect(floating.detach).toHaveBeenCalled();
+    });
+
+    it("leaves a reused empty tab in place when the move fails", async () => {
+        const plugin = await setupPlugin();
+        const empty = new WorkspaceLeaf();
+        empty.view = { getViewType: () => "empty" } as never;
+        (empty.setViewState as jest.Mock).mockRejectedValue(new Error("view failed"));
+        ws(plugin).getMostRecentLeaf.mockReturnValue(empty);
+        const floating = fileLeaf(POPOUT);
+        expect(await plugin.unfloatLeaf(floating)).toBe(false);
+        expect(empty.detach).not.toHaveBeenCalled();
+        expect(floating.detach).not.toHaveBeenCalled();
+    });
+
     it("opens it at the start of the main area when the main window has no tab", async () => {
         const plugin = await setupPlugin();
         await plugin.unfloatLeaf(fileLeaf(POPOUT));
