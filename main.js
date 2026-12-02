@@ -95,6 +95,7 @@ function shortHash(text) {
   return hash.toString(36).slice(0, 6);
 }
 var formatNow = (pattern) => currentMoment().format(pattern);
+var SEE_THROUGH_DESC = "How see-through a floating window gets when you switch see-through on.";
 var LEGACY_DEFAULT_SETTINGS = {
   noteFolder: "Call Notes",
   noteTitleFormat: "Call - YYYY-MM-DD HH[h]mm",
@@ -108,7 +109,8 @@ var DEFAULT_SETTINGS = {
   windowHeight: 600,
   defaultNoteContent: "# Quick Notes\n\n**Date:** {{date}}\n\n---\n\n",
   alwaysOnTop: true,
-  opacity: 100
+  opacity: 100,
+  seeThroughLevel: 50
 };
 var FloatingNotePlugin = class extends import_obsidian.Plugin {
   constructor() {
@@ -172,6 +174,21 @@ var FloatingNotePlugin = class extends import_obsidian.Plugin {
         return true;
       }
     });
+    const windowCommand = (id, name, toggle) => this.addCommand({
+      id,
+      name,
+      checkCallback: (checking) => {
+        var _a;
+        const leaf = (_a = this.app.workspace.getActiveViewOfType(import_obsidian.FileView)) == null ? void 0 : _a.leaf;
+        if (!this.canUnfloat(leaf))
+          return false;
+        if (!checking)
+          toggle(leaf);
+        return true;
+      }
+    });
+    windowCommand("toggle-see-through", "Toggle see-through", (leaf) => this.toggleSeeThrough(leaf));
+    windowCommand("toggle-always-on-top", "Toggle always on top", (leaf) => this.toggleAlwaysOnTop(leaf));
     this.registerEvent(this.app.workspace.on("file-menu", (menu, file, _source, leaf) => {
       var _a;
       if (!(file instanceof import_obsidian.TFile))
@@ -463,6 +480,29 @@ var FloatingNotePlugin = class extends import_obsidian.Plugin {
     return leaf.view instanceof import_obsidian.FileView && leaf.view.file !== null;
   }
   /**
+   * The Electron window a tab is in. Obsidian stores it on each window as `electronWindow`
+   * (not public API), so this returns null when it isn't there.
+   */
+  electronWindowOf(leaf) {
+    const win = leaf.view.containerEl.win;
+    const electronWindow = win == null ? void 0 : win.electronWindow;
+    return electronWindow && typeof electronWindow === "object" ? electronWindow : null;
+  }
+  /** Flip the tab's window between solid and the see-through level. */
+  toggleSeeThrough(leaf) {
+    const win = this.electronWindowOf(leaf);
+    if (!(win == null ? void 0 : win.getOpacity) || !win.setOpacity)
+      return;
+    win.setOpacity(win.getOpacity() < 1 ? 1 : this.settings.seeThroughLevel / 100);
+  }
+  /** Flip always-on-top for the tab's window. */
+  toggleAlwaysOnTop(leaf) {
+    const win = this.electronWindowOf(leaf);
+    if (!(win == null ? void 0 : win.isAlwaysOnTop) || !win.setAlwaysOnTop)
+      return;
+    win.setAlwaysOnTop(!win.isAlwaysOnTop(), "floating");
+  }
+  /**
    * Move a tab from a separate window into the main window. Obsidian has no API for this, so the
    * same view opens in a new main-window tab first; the floating tab only closes once that worked.
    */
@@ -724,7 +764,8 @@ var FloatingNotePlugin = class extends import_obsidian.Plugin {
       for (const [key, min, max] of [
         ["windowWidth", 300, 1200],
         ["windowHeight", 200, 1e3],
-        ["opacity", 30, 100]
+        ["opacity", 30, 100],
+        ["seeThroughLevel", 30, 90]
       ]) {
         const value = data[key];
         if (typeof value === "number" && Number.isFinite(value)) {
@@ -876,6 +917,11 @@ var FloatingNoteSettingTab = class extends import_obsidian.PluginSettingTab {
             name: "Window opacity (%)",
             desc: "Make the window slightly transparent (100 = fully opaque).",
             control: { type: "slider", key: "opacity", min: 30, max: 100, step: 5 }
+          },
+          {
+            name: "See-through level (%)",
+            desc: SEE_THROUGH_DESC,
+            control: { type: "slider", key: "seeThroughLevel", min: 30, max: 90, step: 5 }
           }
         ]
       },
@@ -965,6 +1011,12 @@ var FloatingNoteSettingTab = class extends import_obsidian.PluginSettingTab {
     new import_obsidian.Setting(containerEl).setName("Window opacity (%)").setDesc("Make the window slightly transparent (100 = fully opaque).").addSlider(
       (slider) => slider.setLimits(30, 100, 5).setValue(this.plugin.settings.opacity).setDynamicTooltip().onChange(async (value) => {
         this.plugin.settings.opacity = value;
+        await this.plugin.saveSettings();
+      })
+    );
+    new import_obsidian.Setting(containerEl).setName("See-through level (%)").setDesc(SEE_THROUGH_DESC).addSlider(
+      (slider) => slider.setLimits(30, 90, 5).setValue(this.plugin.settings.seeThroughLevel).setDynamicTooltip().onChange(async (value) => {
+        this.plugin.settings.seeThroughLevel = value;
         await this.plugin.saveSettings();
       })
     );

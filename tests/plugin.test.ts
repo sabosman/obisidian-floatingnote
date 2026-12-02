@@ -1943,3 +1943,121 @@ describe("move to main window", () => {
         expect(ws(plugin).createLeafInParent).not.toHaveBeenCalled();
     });
 });
+
+
+// ── Controls inside the floating window ──────────────────────────────────
+
+describe("window controls", () => {
+    const POPOUT = { kind: "popout window" };
+    function fakeWindow(opacity = 1, onTop = true) {
+        const win = {
+            opacity, onTop,
+            getOpacity: jest.fn(() => win.opacity),
+            setOpacity: jest.fn((o: number) => { win.opacity = o; }),
+            isAlwaysOnTop: jest.fn(() => win.onTop),
+            setAlwaysOnTop: jest.fn((flag: boolean) => { win.onTop = flag; }),
+        };
+        return win;
+    }
+    function floatingLeaf(win: unknown, root: unknown = POPOUT): WorkspaceLeaf {
+        const leaf = new WorkspaceLeaf();
+        (leaf.view as unknown as { file: TFile }).file = mkTFile("Notes/Agenda.md");
+        (leaf.view as unknown as { containerEl: { win: { electronWindow: unknown } } }).containerEl.win.electronWindow = win;
+        (leaf.getRoot as jest.Mock).mockReturnValue(root);
+        return leaf;
+    }
+    async function setupPlugin() {
+        const plugin = makePlugin();
+        await plugin.loadSettings();
+        return plugin;
+    }
+
+    it("makes a solid window see-through at the see-through level, and solid again", async () => {
+        const plugin = await setupPlugin();
+        const win = fakeWindow(1);
+        const leaf = floatingLeaf(win);
+        plugin.toggleSeeThrough(leaf);
+        expect(win.setOpacity).toHaveBeenLastCalledWith(0.5);
+        plugin.toggleSeeThrough(leaf);
+        expect(win.setOpacity).toHaveBeenLastCalledWith(1);
+    });
+
+    it("uses the see-through level from settings", async () => {
+        const plugin = await setupPlugin();
+        plugin.settings.seeThroughLevel = 70;
+        const win = fakeWindow(1);
+        plugin.toggleSeeThrough(floatingLeaf(win));
+        expect(win.setOpacity).toHaveBeenLastCalledWith(0.7);
+    });
+
+    it("makes a window that opened see-through solid on the first press", async () => {
+        const plugin = await setupPlugin();
+        const win = fakeWindow(0.8);
+        plugin.toggleSeeThrough(floatingLeaf(win));
+        expect(win.setOpacity).toHaveBeenLastCalledWith(1);
+    });
+
+    it("flips always on top both ways at the floating level", async () => {
+        const plugin = await setupPlugin();
+        const win = fakeWindow(1, true);
+        const leaf = floatingLeaf(win);
+        plugin.toggleAlwaysOnTop(leaf);
+        expect(win.setAlwaysOnTop).toHaveBeenLastCalledWith(false, "floating");
+        plugin.toggleAlwaysOnTop(leaf);
+        expect(win.setAlwaysOnTop).toHaveBeenLastCalledWith(true, "floating");
+    });
+
+    it("does nothing when the window can't be reached", async () => {
+        const plugin = await setupPlugin();
+        expect(() => plugin.toggleSeeThrough(floatingLeaf(undefined))).not.toThrow();
+        expect(() => plugin.toggleAlwaysOnTop(floatingLeaf({}))).not.toThrow();
+    });
+
+    it("offers both commands only in a separate window and toggles that window", async () => {
+        const plugin = await setupPlugin();
+        await plugin.onload();
+        const calls = (plugin.addCommand as unknown as jest.Mock).mock.calls as Array<[{ id: string; name: string; checkCallback?: (c: boolean) => boolean }]>;
+        const byId = (id: string) => {
+            const cmd = calls.map(c => c[0]).find(c => c.id === id);
+            if (!cmd?.checkCallback) throw new Error(`${id} with a checkCallback not registered`);
+            return cmd as { name: string; checkCallback: (c: boolean) => boolean };
+        };
+        const seeThrough = byId("toggle-see-through");
+        const onTop = byId("toggle-always-on-top");
+        expect(seeThrough.name).toBe("Toggle see-through");
+        expect(onTop.name).toBe("Toggle always on top");
+        const active = (leaf: WorkspaceLeaf | null) =>
+            (plugin.app.workspace as unknown as { getActiveViewOfType: jest.Mock })
+                .getActiveViewOfType.mockReturnValue(leaf ? { leaf } : null);
+        const win = fakeWindow(1, true);
+        active(floatingLeaf(win));
+        expect(seeThrough.checkCallback(true)).toBe(true);
+        expect(win.setOpacity).not.toHaveBeenCalled();
+        seeThrough.checkCallback(false);
+        onTop.checkCallback(false);
+        expect(win.setOpacity).toHaveBeenCalledWith(0.5);
+        expect(win.setAlwaysOnTop).toHaveBeenCalledWith(false, "floating");
+        active(floatingLeaf(fakeWindow(), (plugin.app.workspace as unknown as { rootSplit: unknown }).rootSplit));
+        expect(seeThrough.checkCallback(true)).toBe(false);
+        expect(onTop.checkCallback(true)).toBe(false);
+        active(null);
+        expect(seeThrough.checkCallback(true)).toBe(false);
+    });
+
+    it("loads the see-through level within 30–90 and defaults to 50", async () => {
+        for (const [saved, expected] of [[10, 30], [120, 90], ["70", 50], [65, 65]] as const) {
+            const plugin = makePlugin();
+            (plugin as unknown as { _setSavedData: (d: object) => void })._setSavedData({ seeThroughLevel: saved });
+            await plugin.loadSettings();
+            expect(plugin.settings.seeThroughLevel).toBe(expected);
+        }
+    });
+
+    it("shows the see-through level in the Window settings", async () => {
+        const plugin = await setupPlugin();
+        const groups = new FloatingNoteSettingTab(plugin.app, plugin).getSettingDefinitions();
+        const item = groups.find(g => g.heading === "Window")?.items.find(i => i.control.key === "seeThroughLevel");
+        expect(item?.name).toBe("See-through level (%)");
+        expect(item?.control).toEqual({ type: "slider", key: "seeThroughLevel", min: 30, max: 90, step: 5 });
+    });
+});

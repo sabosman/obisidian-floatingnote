@@ -33,6 +33,8 @@ interface FloatingNoteSettings {
   defaultNoteContent: string;
   alwaysOnTop: boolean;
   opacity: number;
+  /** Opacity (%) a window gets when see-through is switched on from the window itself. */
+  seeThroughLevel: number;
 }
 
 interface FloatingWindowHandle {
@@ -190,6 +192,16 @@ function shortHash(text: string): string {
 
 const formatNow = (pattern: string) => currentMoment().format(pattern);
 
+const SEE_THROUGH_DESC = "How see-through a floating window gets when you switch see-through on.";
+
+/** The parts of an Electron window the in-window controls use. */
+interface ControlledWindow {
+  getOpacity?(): number;
+  setOpacity?(opacity: number): void;
+  isAlwaysOnTop?(): boolean;
+  setAlwaysOnTop?(flag: boolean, level?: string): void;
+}
+
 const LEGACY_DEFAULT_SETTINGS = {
   noteFolder: "Call Notes",
   noteTitleFormat: "Call - YYYY-MM-DD HH[h]mm",
@@ -205,6 +217,7 @@ const DEFAULT_SETTINGS: FloatingNoteSettings = {
   defaultNoteContent: "# Quick Notes\n\n**Date:** {{date}}\n\n---\n\n",
   alwaysOnTop: true,
   opacity: 100,
+  seeThroughLevel: 50,
 };
 
 export default class FloatingNotePlugin extends Plugin {
@@ -269,6 +282,21 @@ export default class FloatingNotePlugin extends Plugin {
         return true;
       },
     });
+
+    // Commands for the floating window you're in
+    const windowCommand = (id: string, name: string, toggle: (leaf: WorkspaceLeaf) => void) =>
+      this.addCommand({
+        id,
+        name,
+        checkCallback: (checking: boolean) => {
+          const leaf = this.app.workspace.getActiveViewOfType(FileView)?.leaf;
+          if (!this.canUnfloat(leaf)) return false;
+          if (!checking) toggle(leaf);
+          return true;
+        },
+      });
+    windowCommand("toggle-see-through", "Toggle see-through", leaf => this.toggleSeeThrough(leaf));
+    windowCommand("toggle-always-on-top", "Toggle always on top", leaf => this.toggleAlwaysOnTop(leaf));
 
     // Right-click a tab or a file → "Open in floating window" (or "Move to main window" in a separate window)
     this.registerEvent(this.app.workspace.on("file-menu", (menu, file, _source, leaf) => {
@@ -586,6 +614,30 @@ export default class FloatingNotePlugin extends Plugin {
   }
 
   /**
+   * The Electron window a tab is in. Obsidian stores it on each window as `electronWindow`
+   * (not public API), so this returns null when it isn't there.
+   */
+  private electronWindowOf(leaf: WorkspaceLeaf): ControlledWindow | null {
+    const win = (leaf.view.containerEl as { win?: { electronWindow?: unknown } }).win;
+    const electronWindow = win?.electronWindow;
+    return electronWindow && typeof electronWindow === "object" ? electronWindow as ControlledWindow : null;
+  }
+
+  /** Flip the tab's window between solid and the see-through level. */
+  toggleSeeThrough(leaf: WorkspaceLeaf) {
+    const win = this.electronWindowOf(leaf);
+    if (!win?.getOpacity || !win.setOpacity) return;
+    win.setOpacity(win.getOpacity() < 1 ? 1 : this.settings.seeThroughLevel / 100);
+  }
+
+  /** Flip always-on-top for the tab's window. */
+  toggleAlwaysOnTop(leaf: WorkspaceLeaf) {
+    const win = this.electronWindowOf(leaf);
+    if (!win?.isAlwaysOnTop || !win.setAlwaysOnTop) return;
+    win.setAlwaysOnTop(!win.isAlwaysOnTop(), "floating");
+  }
+
+  /**
    * Move a tab from a separate window into the main window. Obsidian has no API for this, so the
    * same view opens in a new main-window tab first; the floating tab only closes once that worked.
    */
@@ -859,6 +911,7 @@ export default class FloatingNotePlugin extends Plugin {
         ["windowWidth", 300, 1200],
         ["windowHeight", 200, 1000],
         ["opacity", 30, 100],
+        ["seeThroughLevel", 30, 90],
       ] as const) {
         const value = data[key];
         if (typeof value === "number" && Number.isFinite(value)) {
@@ -1035,6 +1088,11 @@ export class FloatingNoteSettingTab extends PluginSettingTab {
             desc: "Make the window slightly transparent (100 = fully opaque).",
             control: { type: "slider" as const, key: "opacity", min: 30, max: 100, step: 5 },
           },
+          {
+            name: "See-through level (%)",
+            desc: SEE_THROUGH_DESC,
+            control: { type: "slider" as const, key: "seeThroughLevel", min: 30, max: 90, step: 5 },
+          },
         ],
       },
       {
@@ -1188,6 +1246,20 @@ export class FloatingNoteSettingTab extends PluginSettingTab {
           .setDynamicTooltip()
           .onChange(async (value) => {
             this.plugin.settings.opacity = value;
+            await this.plugin.saveSettings();
+          })
+      );
+
+    new Setting(containerEl)
+      .setName("See-through level (%)")
+      .setDesc(SEE_THROUGH_DESC)
+      .addSlider((slider) =>
+        slider
+          .setLimits(30, 90, 5)
+          .setValue(this.plugin.settings.seeThroughLevel)
+          .setDynamicTooltip()
+          .onChange(async (value) => {
+            this.plugin.settings.seeThroughLevel = value;
             await this.plugin.saveSettings();
           })
       );

@@ -75,6 +75,8 @@ export class MarkdownView extends FileView {
             focus: jest.fn(),
         };
         containerEl = {
+            /** Obsidian puts each window's BrowserWindow on its DOM window as `electronWindow`. */
+            win: { electronWindow: undefined as unknown },
             ownerDocument: {
                 defaultView: { focus: jest.fn() },
                 hasFocus: jest.fn().mockReturnValue(true),
