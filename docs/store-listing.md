@@ -1,6 +1,6 @@
 # Store listing — Floating Quick Note
 
-Everything that shows up in the Obsidian community plugin store, in one place, for the next release (templates, Dock/taskbar menu, links, floating an existing note and moving it back).
+Everything that shows up in the Obsidian community plugin store, in one place, for the next release (templates, Dock/taskbar menu, links, floating an existing note and moving it back, see-through and always-on-top controls in the window).
 
 ## Name
 
@@ -34,7 +34,7 @@ The store shows the repository's README. Its opening:
 >
 > - Always within reach with one click on the sidebar button, a hotkey, or right-click Obsidian's icon in the Dock or taskbar.
 > - Pick a template: meeting notes, a quick to-do, or a blank page for ideas. The one you used last is at the top.
-> - Set its size and transparency. It floats above your other apps until you close it.
+> - Set its size, and make it see-through with one click to read what's behind it. It floats above your other apps until you close it.
 > - Float a note you already have, like an agenda or a checklist, and move it back when you're done.
 > - Works with your tools. Open notes from Shortcuts, Raycast, Alfred or a Stream Deck with an `obsidian://` link.
 > - Every note is a normal file in your vault, named after its template and the time.
@@ -43,12 +43,13 @@ The store shows the repository's README. Its opening:
 
 ## Demo GIF (to record)
 
-Short (5–10 s), no audio, around 800 px wide so it stays light. Shot list:
+Short (5–15 s), no audio, around 800 px wide so it stays light. Shot list:
 
 1. A video call or browser fills the screen (not macOS full screen — notes can't float over those).
 2. Right-click Obsidian's Dock icon → **New Meeting note**.
 3. The floating note appears with the Meeting template filled in; type a line or two.
 4. Click back into the call: the note stays on top.
+5. Click the eye button on the note: it turns see-through and the call shows behind it. Click again to make it solid.
 
 Optional second clip: Raycast → "New Meeting note" quicklink → the note opens.
 

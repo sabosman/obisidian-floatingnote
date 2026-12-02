@@ -8,7 +8,7 @@
 
 - Always within reach with one click on the sidebar button, a hotkey, or right-click Obsidian's icon in the Dock or taskbar.
 - Pick a template: meeting notes, a quick to-do, or a blank page for ideas. The one you used last is at the top.
-- Set its size and transparency. It floats above your other apps until you close it.
+- Set its size, and make it see-through with one click to read what's behind it. It floats above your other apps until you close it.
 - Float a note you already have, like an agenda or a checklist, and move it back when you're done.
 - Works with your tools. Open notes from Shortcuts, Raycast, Alfred or a Stream Deck with an `obsidian://` link.
 - Every note is a normal file in your vault, named after its template and the time.
