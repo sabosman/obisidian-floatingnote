@@ -1758,3 +1758,89 @@ describe("float an existing note", () => {
         expect(mockWin.setAlwaysOnTop).not.toHaveBeenCalled();
     });
 });
+
+
+// ── Move a floating note back to the main window ─────────────────────────
+
+describe("move to main window", () => {
+    type Ws = {
+        getMostRecentLeaf: jest.Mock; createLeafInParent: jest.Mock; revealLeaf: jest.Mock;
+        setActiveLeaf: jest.Mock; rootSplit: unknown; leftSplit: unknown; rightSplit: unknown;
+    };
+    const ws = (plugin: FloatingNotePlugin) => plugin.app.workspace as unknown as Ws;
+    beforeEach(() => {
+        jest.clearAllMocks();
+        (Notice as unknown as { messages: string[] }).messages = [];
+    });
+
+    async function setupPlugin() {
+        const plugin = makePlugin();
+        await plugin.loadSettings();
+        return plugin;
+    }
+    function fileLeaf(root: unknown, path = "Notes/Agenda.md"): WorkspaceLeaf {
+        const leaf = new WorkspaceLeaf();
+        (leaf.view as unknown as { file: TFile | null }).file = mkTFile(path);
+        (leaf.getRoot as jest.Mock).mockReturnValue(root);
+        return leaf;
+    }
+    const POPOUT = { kind: "popout window" };
+
+    it("opens the note in a new main-window tab next to the last one, then closes the floating tab", async () => {
+        const plugin = await setupPlugin();
+        const floating = fileLeaf(POPOUT);
+        (floating.getViewState as jest.Mock).mockReturnValue({ type: "markdown", state: { file: "Notes/Agenda.md", mode: "source" } });
+        (floating.getEphemeralState as jest.Mock).mockReturnValue({ cursor: { from: { line: 3, ch: 1 } }, scroll: 12 });
+        const tabs = { children: [] as unknown[] };
+        const last = fileLeaf(ws(plugin).rootSplit, "Notes/Other.md");
+        (last as unknown as { parent: unknown }).parent = tabs;
+        tabs.children = [new WorkspaceLeaf(), last, new WorkspaceLeaf()];
+        ws(plugin).getMostRecentLeaf.mockReturnValue(last);
+
+        expect(await plugin.unfloatLeaf(floating)).toBe(true);
+
+        expect(ws(plugin).getMostRecentLeaf).toHaveBeenCalledWith(ws(plugin).rootSplit);
+        expect(ws(plugin).createLeafInParent).toHaveBeenCalledWith(tabs, 2);
+        const created = ws(plugin).createLeafInParent.mock.results[0].value as WorkspaceLeaf;
+        expect(created.setViewState).toHaveBeenCalledWith(
+            { type: "markdown", state: { file: "Notes/Agenda.md", mode: "source" }, active: true },
+            { cursor: { from: { line: 3, ch: 1 } }, scroll: 12 });
+        expect(floating.detach).toHaveBeenCalled();
+        expect((created.setViewState as jest.Mock).mock.invocationCallOrder[0])
+            .toBeLessThan((floating.detach as jest.Mock).mock.invocationCallOrder[0]);
+        expect(ws(plugin).revealLeaf).toHaveBeenCalledWith(created);
+    });
+
+    it("opens it at the start of the main area when the main window has no tab", async () => {
+        const plugin = await setupPlugin();
+        await plugin.unfloatLeaf(fileLeaf(POPOUT));
+        expect(ws(plugin).createLeafInParent).toHaveBeenCalledWith(ws(plugin).rootSplit, 0);
+    });
+
+    it("keeps the floating tab when the main window can't open the note", async () => {
+        const plugin = await setupPlugin();
+        const floating = fileLeaf(POPOUT);
+        const created = new WorkspaceLeaf();
+        (created.setViewState as jest.Mock).mockRejectedValue(new Error("view failed"));
+        ws(plugin).createLeafInParent.mockReturnValueOnce(created);
+        expect(await plugin.unfloatLeaf(floating)).toBe(false);
+        expect(floating.detach).not.toHaveBeenCalled();
+        expect(created.detach).toHaveBeenCalled();
+        expect((Notice as unknown as { messages: string[] }).messages).toContain("Could not move this note to the main window.");
+    });
+
+    it("only moves file tabs that are in a separate window", async () => {
+        const plugin = await setupPlugin();
+        for (const root of [ws(plugin).rootSplit, ws(plugin).leftSplit, ws(plugin).rightSplit]) {
+            const leaf = fileLeaf(root);
+            expect(plugin.canUnfloat(leaf)).toBe(false);
+            expect(await plugin.unfloatLeaf(leaf)).toBe(false);
+        }
+        const empty = new WorkspaceLeaf();
+        (empty.getRoot as jest.Mock).mockReturnValue(POPOUT);
+        expect(plugin.canUnfloat(empty)).toBe(false);
+        expect(plugin.canUnfloat(null)).toBe(false);
+        expect(plugin.canUnfloat(fileLeaf(POPOUT))).toBe(true);
+        expect(ws(plugin).createLeafInParent).not.toHaveBeenCalled();
+    });
+});

@@ -14,6 +14,7 @@ import {
   TFile,
   TFolder,
   WorkspaceLeaf,
+  type WorkspaceSplit,
 } from "obsidian";
 
 // Extend the Obsidian App type to include popout window API
@@ -553,6 +554,44 @@ export default class FloatingNotePlugin extends Plugin {
       return false;
     }
     this.finishFloating(leaf, false);
+    return true;
+  }
+
+  /** True for a tab that shows a file in a separate window (not the main area or a sidebar). */
+  canUnfloat(leaf: WorkspaceLeaf | null | undefined): leaf is WorkspaceLeaf {
+    if (!leaf) return false;
+    const { rootSplit, leftSplit, rightSplit } = this.app.workspace;
+    const root: unknown = leaf.getRoot();
+    if (root === rootSplit || root === leftSplit || root === rightSplit) return false;
+    return leaf.view instanceof FileView && leaf.view.file !== null;
+  }
+
+  /**
+   * Move a tab from a separate window into the main window. Obsidian has no API for this, so the
+   * same view opens in a new main-window tab first; the floating tab only closes once that worked.
+   */
+  async unfloatLeaf(leaf: WorkspaceLeaf): Promise<boolean> {
+    if (!this.canUnfloat(leaf)) return false;
+    const workspace = this.app.workspace;
+    const viewState = leaf.getViewState();
+    const ephemeral: unknown = leaf.getEphemeralState();
+    const last = workspace.getMostRecentLeaf(workspace.rootSplit);
+    // `children` isn't in the public types, but every split and tab group has it.
+    const parent = (last?.parent ?? workspace.rootSplit) as unknown as WorkspaceSplit & { children?: unknown[] };
+    const index = last ? (parent.children?.indexOf(last) ?? -1) + 1 : 0;
+    const target = workspace.createLeafInParent(parent, index);
+    try {
+      await target.setViewState({ ...viewState, active: true }, ephemeral);
+    } catch (err) {
+      target.detach();
+      new Notice("Could not move this note to the main window.");
+      console.error("FloatingNote: could not move the tab to the main window", err);
+      return false;
+    }
+    leaf.detach();
+    workspace.setActiveLeaf(target, { focus: true });
+    await workspace.revealLeaf(target);
+    window.focus?.();
     return true;
   }
 

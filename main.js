@@ -435,6 +435,45 @@ var FloatingNotePlugin = class extends import_obsidian.Plugin {
     this.finishFloating(leaf, false);
     return true;
   }
+  /** True for a tab that shows a file in a separate window (not the main area or a sidebar). */
+  canUnfloat(leaf) {
+    if (!leaf)
+      return false;
+    const { rootSplit, leftSplit, rightSplit } = this.app.workspace;
+    const root = leaf.getRoot();
+    if (root === rootSplit || root === leftSplit || root === rightSplit)
+      return false;
+    return leaf.view instanceof import_obsidian.FileView && leaf.view.file !== null;
+  }
+  /**
+   * Move a tab from a separate window into the main window. Obsidian has no API for this, so the
+   * same view opens in a new main-window tab first; the floating tab only closes once that worked.
+   */
+  async unfloatLeaf(leaf) {
+    var _a, _b, _c, _d;
+    if (!this.canUnfloat(leaf))
+      return false;
+    const workspace = this.app.workspace;
+    const viewState = leaf.getViewState();
+    const ephemeral = leaf.getEphemeralState();
+    const last = workspace.getMostRecentLeaf(workspace.rootSplit);
+    const parent = (_a = last == null ? void 0 : last.parent) != null ? _a : workspace.rootSplit;
+    const index = last ? ((_c = (_b = parent.children) == null ? void 0 : _b.indexOf(last)) != null ? _c : -1) + 1 : 0;
+    const target = workspace.createLeafInParent(parent, index);
+    try {
+      await target.setViewState({ ...viewState, active: true }, ephemeral);
+    } catch (err) {
+      target.detach();
+      new import_obsidian.Notice("Could not move this note to the main window.");
+      console.error("FloatingNote: could not move the tab to the main window", err);
+      return false;
+    }
+    leaf.detach();
+    workspace.setActiveLeaf(target, { focus: true });
+    await workspace.revealLeaf(target);
+    (_d = window.focus) == null ? void 0 : _d.call(window);
+    return true;
+  }
   /**
    * File explorer: move the main-window tab showing `file` (the active one first), or open
    * the file in a new floating window when no main-window tab shows it.

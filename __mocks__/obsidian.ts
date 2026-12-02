@@ -60,6 +60,8 @@ export class Notice {
 // ── Views and leaves ──────────────────────────────────────────────────────
 /** The main window's main area; leaves report it from getRoot() unless a test says otherwise. */
 export const ROOT_SPLIT = { kind: "rootSplit" };
+export const LEFT_SPLIT = { kind: "leftSplit" };
+export const RIGHT_SPLIT = { kind: "rightSplit" };
 
 export class FileView {
         file: TFile | null = null;
@@ -87,6 +89,10 @@ export class WorkspaceLeaf {
     getRoot = jest.fn((): unknown => ROOT_SPLIT);
     getViewState = jest.fn((): { type: string; state?: Record<string, unknown> } => ({ type: "empty", state: {} }));
     loadIfDeferred = jest.fn().mockResolvedValue(undefined);
+    getEphemeralState = jest.fn((): Record<string, unknown> => ({}));
+    setViewState = jest.fn().mockResolvedValue(undefined);
+    detach = jest.fn();
+    parent: unknown = null;
 }
 
 // ── App stub ──────────────────────────────────────────────────────────────
@@ -96,6 +102,11 @@ export class App {
         onLayoutReady: jest.fn((cb: () => void) => cb()),
         openPopoutLeaf: jest.fn().mockReturnValue(new WorkspaceLeaf()),
         rootSplit: ROOT_SPLIT,
+        leftSplit: LEFT_SPLIT,
+        rightSplit: RIGHT_SPLIT,
+        getMostRecentLeaf: jest.fn((): unknown => null),
+        createLeafInParent: jest.fn((): unknown => new WorkspaceLeaf()),
+        revealLeaf: jest.fn().mockResolvedValue(undefined),
         moveLeafToPopout: jest.fn(),
         getActiveViewOfType: jest.fn((): unknown => null),
         iterateRootLeaves: jest.fn(),
